@@ -137,7 +137,7 @@ async function start(user) {
   $('#app').innerHTML = '<p class="empty">Loading…</p>';
   try {
     const { data: p, error } = await db.from('profiles').select('*').eq('id', user.id).single();
-    if (error || !p) { await db.auth.signOut(); return showLogin('Profile not found. Contact admin.'); }
+    if (error || !p) { await db.auth.signOut(); return showLogin('Profile not found. ' + (error ? error.message : 'No profile row for this user.') + ' [user id: ' + user.id + ']'); }
     me = { ...p, email: user.email };
     const { data: ps } = await db.from('profiles').select('*').order('name');
     profiles = ps || [];
