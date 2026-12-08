@@ -123,7 +123,7 @@ function showLogin(msg) {
 async function doLogin() {
   const email = $('#em').value.trim(), password = $('#pw').value;
   const { data, error } = await db.auth.signInWithPassword({ email, password });
-  if (error) { $('#le').textContent = 'Wrong email or password'; return; }
+  if (error) { $('#le').textContent = 'Login failed: ' + error.message; return; }
   await start(data.user);
 }
 async function logout() { await db.auth.signOut(); me = null; showLogin(); }
