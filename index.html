@@ -264,9 +264,10 @@ function viewLeads() {
     <select onchange="f.status=this.value;f.limit=50;drawList()"><option value="">All status</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${f.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
     ${admin ? `<select onchange="f.caller=this.value;f.limit=50;drawList()"><option value="">All callers</option><option value="none" ${f.caller === 'none' ? 'selected' : ''}>Unassigned</option>${callerOpts(f.caller)}</select>` : ''}
   </div>
-  ${admin ? `<div class="bulk"><div class="muted">Bulk assign (applies to the filtered list above)</div>
+  ${admin ? `<div class="bulk"><div class="muted">Bulk assign (upar filter wali list me se). Pehle status/caller filter me "Unassigned" chunein.</div>
     <select id="bulkTo">${callerOpts('')}</select>
-    <div class="btns"><button class="btn call" onclick="bulkAssign()">Assign all to selected</button><button class="btn ghost" onclick="distribute()">Distribute equally among callers</button></div></div>` : ''}
+    <input id="bulkN" type="number" min="1" placeholder="Kitne leads? jaise 20, 50, 100 (khali = sabhi)">
+    <div class="btns"><button class="btn call" onclick="bulkAssign()">Assign to selected caller</button><button class="btn ghost" onclick="distribute()">Distribute equally among callers</button></div></div>` : ''}
   <div id="list"></div>`;
   drawList();
 }
@@ -286,7 +287,10 @@ async function applyAssign(groups) {
   return true;
 }
 async function bulkAssign() {
-  const ids = filtered().map(l => l.id), to = $('#bulkTo').value;
+  let ids = filtered().map(l => l.id);
+  const to = $('#bulkTo').value;
+  const n = parseInt($('#bulkN').value, 10);
+  if (n > 0) ids = ids.slice(0, n);
   if (!ids.length) return toast('No leads in filter', true);
   if (!confirm(`Assign ${ids.length} leads to ${pname(to)}?`)) return;
   if (await applyAssign({ [to]: ids })) { await loadLeads(); toast('Assigned'); viewLeads(); }
@@ -359,18 +363,46 @@ async function onFile(file) {
   if (!file) return;
   try {
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: false });
+    const grid = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: false, blankrows: false });
+    const cellDigits = v => String(v ?? '').replace(/\D/g, '');
+    const isPhoneCell = v => { const d = cellDigits(v); return d.length >= 10 && d.length <= 13; };
+    const sampleRows = grid.slice(0, 200);
+    const ncol = Math.max(0, ...sampleRows.map(r => r.length));
+    // phone column = the column where most cells look like phone numbers
+    let pc = -1, best = 0;
+    for (let c = 0; c < ncol; c++) { let n = 0; sampleRows.forEach(r => { if (isPhoneCell(r[c])) n++; }); if (n > best) { best = n; pc = c; } }
+    const first = grid[0] || [];
+    const hasHeader = first.length > 0 && !first.some(isPhoneCell);
+    const H = hasHeader ? first.map(x => String(x).toLowerCase().trim()) : [];
+    const find = keys => H.findIndex(h => keys.includes(h));
+    const hp = find(['phone', 'mobile', 'number', 'contact', 'mobile number', 'phone number', 'mobile no', 'phone no', 'contact no']);
+    if (hp >= 0) pc = hp;
+    let nc = find(['name', 'full name', 'customer', 'customer name', 'owner', 'owner name']);
+    const cc = find(['city', 'location', 'area', 'address']);
+    const tc = find(['notes', 'note', 'remark', 'remarks']);
+    if (nc < 0 && pc >= 0) {
+      for (let c = 0; c < ncol; c++) {
+        if (c === pc) continue;
+        const sample = grid.slice(hasHeader ? 1 : 0, 50).map(r => String(r[c] ?? '').trim()).filter(Boolean);
+        if (sample.length && sample.filter(s => /[A-Za-zऀ-ॿ]/.test(s)).length / sample.length > 0.6) { nc = c; break; }
+      }
+    }
+    const rows = grid.slice(hasHeader ? 1 : 0);
     const map = new Map(); let invalid = 0, dupInFile = 0;
     rows.forEach(r => {
-      const digits = pick(r, ['phone', 'mobile', 'number', 'contact', 'mobile number', 'phone number']).replace(/\D/g, '');
+      const digits = pc >= 0 ? cellDigits(r[pc]) : '';
       if (digits.length < 10) { invalid++; return; }
       const phone = digits.slice(-10);
       if (map.has(phone)) { dupInFile++; return; }
-      map.set(phone, { phone, name: pick(r, ['name', 'full name', 'customer', 'customer name']) || null, city: pick(r, ['city', 'location', 'area']) || null, notes: pick(r, ['notes', 'note', 'remark', 'remarks']) || null });
+      const g = i => (i >= 0 && r[i] != null && String(r[i]).trim()) ? String(r[i]).trim() : null;
+      map.set(phone, { phone, name: g(nc), city: g(cc), notes: g(tc) });
     });
     pending = [...map.values()];
+    const colName = i => i < 0 ? 'not found' : (hasHeader ? '"' + first[i] + '"' : 'column ' + (i + 1));
+    const detected = `Phone: ${colName(pc)} · Name: ${colName(nc)} · City: ${colName(cc)}`;
     $('#imp').innerHTML = `<div class="card"><div>Rows in file: <b>${rows.length}</b></div><div>Valid unique numbers: <b>${pending.length}</b></div>
     <div class="muted">Invalid/missing phone: ${invalid} · Duplicates inside file: ${dupInFile}</div>
+    <div class="muted">Detected → ${esc(detected)}</div>
     <div class="btns"><button class="btn call" onclick="doImport()" ${pending.length ? '' : 'disabled'}>Import ${pending.length} leads</button></div></div>`;
   } catch (e) { toast('Could not read file: ' + e.message, true); }
 }
