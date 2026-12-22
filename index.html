@@ -3,20 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Calling Manager</title>
+<title>Zentro AI</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
-:root{--bg:#f4f6f8;--card:#fff;--ink:#1c2430;--muted:#6b7683;--line:#e2e6ea;--brand:#1f6feb;--green:#1a9b55;--wa:#25a244;--red:#d64545;--amber:#c27a00}
+:root{--bg:#f4f6f8;--card:#fff;--ink:#1c2430;--muted:#6b7683;--line:#e2e6ea;--brand:#1f6feb;--wa:#25a244;--red:#d64545;--amber:#c27a00}
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
-.wrap{max-width:760px;margin:0 auto}
+.wrap{max-width:820px;margin:0 auto}
 header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line);padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 nav{display:flex;gap:6px;overflow-x:auto;padding:10px 14px;background:#fff;border-bottom:1px solid var(--line)}
 nav button{border:1px solid var(--line);background:#fff;border-radius:20px;padding:7px 14px;font-size:14px;white-space:nowrap;cursor:pointer}
 nav button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
 main{padding:14px}
 h2{margin:4px 0 12px;font-size:18px}
+h3{margin:14px 0 8px;font-size:16px}
 .count{background:var(--brand);color:#fff;border-radius:12px;padding:1px 9px;font-size:13px;margin-left:6px}
 .muted{color:var(--muted);font-size:13px}
 .empty{text-align:center;color:var(--muted);padding:30px 0}
@@ -26,18 +27,21 @@ h2{margin:4px 0 12px;font-size:18px}
 .due{color:var(--red);font-size:13px;font-weight:600}
 .badge{font-size:12px;border-radius:10px;padding:2px 9px;background:#e8eef7;color:#27466f;white-space:nowrap}
 .s-new{background:#e8eef7}.s-interested{background:#dff5e8;color:#136c3b}.s-followup{background:#fff1d6;color:#8a5a00}
-.s-not_picked{background:#eee;color:#555}.s-not_interested{background:#fde4e4;color:#9b2c2c}.s-wrong_number{background:#fde4e4;color:#9b2c2c}.s-converted{background:#c9f0d9;color:#0d5a2e}
+.s-not_picked{background:#eee;color:#555}.s-not_interested,.s-wrong_number,.b-bad{background:#fde4e4;color:#9b2c2c}.s-converted,.b-ok{background:#c9f0d9;color:#0d5a2e}
+.b-warn{background:#fff1d6;color:#8a5a00}
 .btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .btn{border:0;border-radius:8px;padding:9px 14px;font-size:14px;cursor:pointer;text-decoration:none;color:#fff;display:inline-block;text-align:center}
 .btn.call{background:var(--brand)}.btn.wa{background:var(--wa)}.btn.ghost{background:#eef1f4;color:var(--ink)}.btn.danger{background:var(--red)}
 .icon{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:14px}
 input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff;margin:4px 0 8px}
+input[type=checkbox]{width:auto;margin:0 6px 0 0}
 label{font-size:13px;color:var(--muted)}
 .filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .filters input{grid-column:1/-1}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .bulk{background:#fff;border:1px dashed var(--line);border-radius:12px;padding:10px;margin-bottom:12px}
 table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:14px}
-th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 th{background:#f7f8fa;font-size:12px;color:var(--muted)}
 .tablewrap{overflow-x:auto}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
@@ -47,13 +51,29 @@ th{background:#f7f8fa;font-size:12px;color:var(--muted)}
 .log{border-bottom:1px solid var(--line);padding:8px 0}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1c2430;color:#fff;padding:10px 16px;border-radius:10px;z-index:30;max-width:90%}
 .toast.err{background:var(--red)}
-.login{max-width:360px;margin:12vh auto;background:#fff;padding:22px;border-radius:14px;border:1px solid var(--line)}
 .err-text{color:var(--red);font-size:13px;min-height:18px}
+.banner{padding:9px 14px;background:#fff1d6;color:#6b4500;font-size:14px}
+.banner.bad{background:#fde4e4;color:#8a1f1f}
+.banner a{text-decoration:underline;cursor:pointer;font-weight:600}
+.hero{text-align:center;padding:34px 18px 8px}
+.hero h1{margin:0 0 6px;font-size:28px}
+.hero p{margin:0 auto;max-width:480px;color:var(--muted)}
+.login{max-width:400px;margin:16px auto;background:#fff;padding:20px;border-radius:14px;border:1px solid var(--line)}
+.tabs2{display:flex;gap:6px;margin-bottom:10px}
+.tabs2 button{flex:1;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px;cursor:pointer;font-size:14px}
+.tabs2 button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;padding:0 14px 30px;max-width:820px;margin:0 auto}
+.plan{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px}
+.plan.cur{border-color:var(--brand);box-shadow:0 0 0 2px #1f6feb22}
+.plan .price{font-size:22px;font-weight:700;margin:4px 0}
+.plan ul{margin:6px 0 0;padding-left:18px;color:var(--muted);font-size:13px}
+.code{font-family:ui-monospace,Menlo,monospace;font-size:20px;letter-spacing:2px;background:#f0f3f7;padding:8px 12px;border-radius:8px;display:inline-block}
 </style>
 </head>
 <body>
 <div class="wrap" id="app"></div>
 <script>
+const BRAND = 'Zentro AI';   // <-- apne product ka naam yahan badlein
 const SUPABASE_URL = 'https://hqilpkqqkryyekxmtfpj.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__28pqLFtHvRnn2uj8TNNgg_oSYSUulK';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -69,24 +89,54 @@ const OUT = [
   {label:'Converted',status:'converted',days:null}
 ];
 const DEFAULT_TPL = 'Namaste {name} ji, abhi aapse call par baat hui thi. Aage ki jaankari ke liye aap is number par message kar sakte hain. Dhanyavaad.';
+const ORG_COLS = 'id,name,plan_id,status,trial_ends,paid_until,extra_users,settings,created_at,launch_offer';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => new Date().toLocaleDateString('en-CA');
 const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
+const daysTo = s => Math.round((new Date(s + 'T00:00:00') - new Date(today() + 'T00:00:00')) / 864e5);
 const chunks = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
+const rupee = n => '₹' + Number(n || 0).toLocaleString('en-IN');
 
-let me = null, profiles = [], leads = [], view = 'today';
+let me = null, org = null, plans = [], platform = {}, profiles = [], leads = [], view = 'today';
 let f = {q:'', status:'', caller:'', limit:50};
 let dash = {period:'today'};
-let pending = null;
+let pending = null, authTab = 'login', sd = null;
+
+/* ---------- org config helpers ---------- */
+const cfg = () => (org && org.settings) || {};
+const LB = () => ({ one: cfg().one || 'Lead', many: cfg().many || 'Leads' });
+const FIELDS = () => cfg().fields || [];
+const CC = () => String(cfg().cc || '91');
+function normPhone(raw) {
+  let d = String(raw || '').replace(/\D/g, '');
+  const cc = CC();
+  if (cc === '91') return d.length >= 10 ? d.slice(-10) : '';
+  d = d.replace(/^0+/, '');
+  if (d.startsWith(cc) && d.length >= cc.length + 7) d = d.slice(cc.length);
+  return d.length >= 6 ? d : '';
+}
+function orgState() {
+  if (!org) return { ok: false, label: '', days: 0 };
+  if (org.status === 'suspended') return { ok: false, label: 'Suspended', days: 0 };
+  if (org.status === 'trial') { const d = daysTo(org.trial_ends); return { ok: d >= 0, label: d >= 0 ? 'Trial' : 'Trial ended', days: d }; }
+  if (org.status === 'active') { const d = org.paid_until ? daysTo(org.paid_until) : -1; return { ok: d >= 0, label: d >= 0 ? 'Active' : 'Expired', days: d }; }
+  return { ok: false, label: org.status, days: 0 };
+}
+function guard() {
+  if (orgState().ok) return true;
+  toast('Subscription khatam hai. Billing me renew karein.', true);
+  return false;
+}
+const planOf = id => plans.find(p => p.id === id);
 
 function toast(msg, isErr) {
   const d = document.createElement('div');
   d.className = 'toast' + (isErr ? ' err' : '');
   d.textContent = msg;
   document.body.appendChild(d);
-  setTimeout(() => d.remove(), 2600);
+  setTimeout(() => d.remove(), 3200);
 }
 function modal(h) {
   closeModal();
@@ -97,6 +147,7 @@ function modal(h) {
   document.body.appendChild(d);
 }
 function closeModal() { const m = $('#modal'); if (m) m.remove(); }
+async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch (e) { prompt('Copy karein:', t); } }
 
 async function fetchAll(mk) {
   let out = [], from = 0;
@@ -109,91 +160,229 @@ async function fetchAll(mk) {
   }
   return out;
 }
-const pname = id => { const p = profiles.find(x => x.id === id); return p ? (p.name || p.id.slice(0, 6)) : '—'; };
+const pname = id => { const p = profiles.find(x => x.id === id); return p ? (p.name || (p.email || '').split('@')[0] || p.id.slice(0, 6)) : '—'; };
 const getTpl = () => { try { return localStorage.getItem('wa_tpl') || DEFAULT_TPL; } catch (e) { return DEFAULT_TPL; } };
 
-/* ---------- auth ---------- */
-function showLogin(msg) {
-  $('#app').innerHTML = `<div class="login"><h2>Calling Manager</h2>
-  <label>Email</label><input id="em" type="email" autocomplete="username">
-  <label>Password</label><input id="pw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
-  <div class="err-text" id="le">${esc(msg || '')}</div>
-  <button class="btn call" style="width:100%" onclick="doLogin()">Login</button></div>`;
+/* ================= AUTH / SIGNUP ================= */
+async function showAuth(msg, tab) {
+  authTab = tab || authTab || 'login';
+  const q = new URLSearchParams(location.search);
+  const joinCode = q.get('join') || '';
+  if (joinCode && !tab && !window.__authShown) authTab = 'signup';
+  window.__authShown = true;
+  let pl = plans;
+  if (!pl.length) { const { data } = await db.from('plans').select('*').eq('active', true).order('sort'); pl = plans = data || []; }
+  $('#app').innerHTML = `
+  <div class="hero"><h1>${esc(BRAND)}</h1>
+  <p>Apni calling team ke leads, calls, WhatsApp aur follow-ups ek jagah manage karein. Kisi bhi business ke liye.</p></div>
+  <div class="login">
+    <div class="tabs2"><button class="${authTab === 'login' ? 'on' : ''}" onclick="showAuth('','login')">Login</button>
+    <button class="${authTab === 'signup' ? 'on' : ''}" onclick="showAuth('','signup')">Naya account</button></div>
+    ${authTab === 'login' ? `
+      <label>Email</label><input id="em" type="email" autocomplete="username">
+      <label>Password</label><input id="pw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+      <div class="err-text" id="le">${esc(msg || '')}</div>
+      <button class="btn call" style="width:100%" onclick="doLogin()">Login</button>` : `
+      <label>Aapka naam</label><input id="sn">
+      <label>Email</label><input id="em" type="email" autocomplete="username">
+      <label>Password (kam se kam 8 characters)</label><input id="pw" type="password" autocomplete="new-password">
+      <label>Aap kya karna chahte hain?</label>
+      <select id="mode" onchange="modeChg()"><option value="create" ${joinCode ? '' : 'selected'}>Apni company ka account banana (free trial)</option><option value="join" ${joinCode ? 'selected' : ''}>Kisi company ki team join karna</option></select>
+      <div id="modeBox"></div>
+      <div class="err-text" id="le">${esc(msg || '')}</div>
+      <button class="btn call" style="width:100%" onclick="doSignup()">Account banayein</button>`}
+  </div>
+  <h3 style="text-align:center">Plans</h3>
+  <div class="plans">${pl.map(p => planCard(p, null)).join('')}</div>
+  <p class="muted" style="text-align:center;padding:0 14px 28px">${esc(BRAND)} — a product by DR Ventures · Sab prices par 18% GST extra</p>`;
+  if (authTab === 'signup') modeChg(joinCode);
+}
+function planCard(p, cur) {
+  const unl = p.max_leads >= 1e7;
+  const free = p.price_year ? Math.round(12 - p.price_year / p.price_month) : 0;
+  const feats = [`${p.max_users} users`, unl ? 'Unlimited leads' : `${Number(p.max_leads).toLocaleString('en-IN')} leads`, 'Call + WhatsApp + follow-ups', 'Team dashboard'];
+  if (p.sort >= 2) feats.push('Custom fields & labels');
+  feats.push(`Extra user ${rupee(p.extra_user_price)}/month`);
+  return `<div class="plan ${cur === p.id ? 'cur' : ''}"><b>${esc(p.name)}</b><div class="price">${rupee(p.price_month)}<span class="muted"> /month</span></div>
+  ${p.price_year ? `<div class="muted">ya ${rupee(p.price_year)}/saal${free >= 1 ? ' (' + free + ' mahine free)' : ''}</div>` : ''}
+  <ul>${feats.map(x => `<li>${esc(x)}</li>`).join('')}</ul><div class="muted" style="margin-top:6px">+ 18% GST</div></div>`;
+}
+function quote(planId, months, setup) {
+  const p = planOf(planId);
+  if (!p) return { base: 0, gst: 0, total: 0, setup: 0, g: 18, launch: false };
+  const launch = !!org.launch_offer && p.launch_price_month != null;
+  let base = launch ? p.launch_price_month * months : (months === 12 && p.price_year ? p.price_year : p.price_month * months);
+  base += (org.extra_users || 0) * p.extra_user_price * months;
+  const su = (setup && !org.launch_offer) ? (p.setup_fee || 0) : 0;
+  base += su;
+  const g = Number(platform.gst_percent || 18);
+  const gst = Math.round(base * g / 100);
+  return { base, gst, total: base + gst, setup: su, g, launch };
+}
+function modeChg(code) {
+  const m = $('#mode').value;
+  $('#modeBox').innerHTML = m === 'create'
+    ? `<label>Company / business ka naam</label><input id="mv" placeholder="jaise: Sharma Realty">`
+    : `<label>Invite code (apne admin se lein)</label><input id="mv" value="${esc(typeof code === 'string' ? code : '')}">`;
 }
 async function doLogin() {
   const email = $('#em').value.trim(), password = $('#pw').value;
   const { data, error } = await db.auth.signInWithPassword({ email, password });
-  if (error) { $('#le').textContent = 'Login failed: ' + error.message; return; }
+  if (error) { $('#le').textContent = error.message; return; }
   await start(data.user);
 }
-async function logout() { await db.auth.signOut(); me = null; showLogin(); }
+async function doSignup() {
+  const name = $('#sn').value.trim(), email = $('#em').value.trim(), password = $('#pw').value;
+  const mode = $('#mode').value, val = $('#mv').value.trim();
+  if (!name || !email) return $('#le').textContent = 'Naam aur email zaroori hain';
+  if (password.length < 8) return $('#le').textContent = 'Password kam se kam 8 characters ka rakhein';
+  if (!val) return $('#le').textContent = mode === 'create' ? 'Company ka naam likhein' : 'Invite code likhein';
+  const { data, error } = await db.auth.signUp({ email, password });
+  if (error) return $('#le').textContent = error.message;
+  try { localStorage.setItem('intent', JSON.stringify({ mode, val, name })); } catch (e) {}
+  if (!data.session) {
+    showAuth('', 'login');
+    $('#le').style.color = '#136c3b';
+    $('#le').textContent = 'Email par confirmation link gaya hai. Confirm karke yahan login karein.';
+    return;
+  }
+  await start(data.user);
+}
+async function runSetup(mode, val, name) {
+  const { error } = mode === 'create'
+    ? await db.rpc('signup_org', { p_org: val, p_name: name })
+    : await db.rpc('join_org', { p_code: val, p_name: name });
+  return error ? error.message : null;
+}
+function showOnboard(user, msg) {
+  $('#app').innerHTML = `<div class="hero"><h1>${esc(BRAND)}</h1></div><div class="login">
+  <h3 style="margin-top:0">Setup poora karein</h3><p class="muted">${esc(user.email)}</p>
+  <label>Aapka naam</label><input id="sn">
+  <label>Aap kya karna chahte hain?</label>
+  <select id="mode" onchange="modeChg()"><option value="create">Apni company banana (free trial)</option><option value="join">Company ki team join karna</option></select>
+  <div id="modeBox"></div>
+  <div class="err-text" id="le">${esc(msg || '')}</div>
+  <button class="btn call" style="width:100%" onclick="doOnboard()">Aage badhein</button>
+  <div class="btns"><button class="btn ghost" onclick="logout()">Logout</button></div></div>`;
+  modeChg();
+}
+async function doOnboard() {
+  const name = $('#sn').value.trim(), mode = $('#mode').value, val = $('#mv').value.trim();
+  if (!name || !val) return $('#le').textContent = 'Sab fields bharein';
+  const err = await runSetup(mode, val, name);
+  if (err) return $('#le').textContent = err;
+  const { data: { user } } = await db.auth.getUser();
+  await start(user);
+}
+async function logout() { await db.auth.signOut(); me = null; org = null; leads = []; profiles = []; showAuth('', 'login'); }
 
 async function boot() {
   const { data: { session } } = await db.auth.getSession();
-  if (!session) return showLogin();
+  if (!session) return showAuth();
   await start(session.user);
 }
 async function start(user) {
   $('#app').innerHTML = '<p class="empty">Loading…</p>';
   try {
-    const { data: p, error } = await db.from('profiles').select('*').eq('id', user.id).single();
-    if (error || !p) { await db.auth.signOut(); return showLogin('Profile not found. ' + (error ? error.message : 'No profile row for this user.') + ' [user id: ' + user.id + ']'); }
-    me = { ...p, email: user.email };
-    const { data: ps } = await db.from('profiles').select('*').order('name');
-    profiles = ps || [];
+    let { data: p, error } = await db.from('profiles').select('*').eq('id', user.id).maybeSingle();
+    if (error) { await db.auth.signOut(); return showAuth('Error: ' + error.message, 'login'); }
+    if (!p) {
+      let intent = null;
+      try { intent = JSON.parse(localStorage.getItem('intent') || 'null'); localStorage.removeItem('intent'); } catch (e) {}
+      if (intent) {
+        const err = await runSetup(intent.mode, intent.val, intent.name);
+        if (err) return showOnboard(user, err);
+        ({ data: p } = await db.from('profiles').select('*').eq('id', user.id).maybeSingle());
+      }
+      if (!p) return showOnboard(user);
+    }
+    if (!p.active) { await db.auth.signOut(); return showAuth('Aapka account band kar diya gaya hai. Admin se baat karein.', 'login'); }
+    me = p;
+    await loadOrg();
+    const ps = await db.from('plans').select('*').order('sort'); plans = ps.data || [];
+    const st = await db.from('platform_settings').select('*');
+    platform = {}; (st.data || []).forEach(r => platform[r.key] = r.value);
+    await loadProfiles();
     await loadLeads();
     view = me.role === 'admin' ? 'dash' : 'today';
     render();
-  } catch (e) { showLogin('Error: ' + e.message); }
+  } catch (e) { showAuth('Error: ' + e.message, 'login'); }
+}
+async function loadOrg() {
+  const { data, error } = await db.from('organizations').select(ORG_COLS).eq('id', me.org_id).single();
+  if (error) throw error;
+  org = data;
+}
+async function loadProfiles() {
+  const { data } = await db.from('profiles').select('*').eq('org_id', me.org_id).order('name');
+  profiles = data || [];
 }
 async function loadLeads() {
   leads = await fetchAll(() => db.from('leads').select('*').order('created_at', { ascending: false }).order('id'));
 }
 
-/* ---------- layout ---------- */
+/* ================= LAYOUT ================= */
 function go(k) { view = k; render(); }
+function tabsFor() {
+  const L = LB();
+  const t = me.role === 'admin'
+    ? [['dash','Dashboard'],['leads',L.many],['import','Import'],['team','Team'],['settings','Settings'],['billing','Billing']]
+    : [['today','Today'],['leads','All ' + L.many.toLowerCase()]];
+  if (me.is_super) t.push(['platform','Platform']);
+  return t;
+}
+function banner() {
+  const s = orgState();
+  if (!s.ok) return `<div class="banner bad">${esc(s.label)}. Naya data save nahi hoga. ${me.role === 'admin' ? `<a onclick="go('billing')">Plan renew karein</a>` : 'Admin se renew karne ko kahein.'}</div>`;
+  if (org.status === 'trial') return `<div class="banner">Free trial: <b>${s.days}</b> din baaki. ${me.role === 'admin' ? `<a onclick="go('billing')">Plan lein</a>` : ''}</div>`;
+  if (s.days <= 5) return `<div class="banner">Plan ${s.days} din me khatam hoga. ${me.role === 'admin' ? `<a onclick="go('billing')">Renew karein</a>` : ''}</div>`;
+  return '';
+}
 function render() {
-  const tabs = me.role === 'admin'
-    ? [['dash','Dashboard'],['leads','Leads'],['import','Import'],['team','Team']]
-    : [['today','Today'],['leads','All leads']];
-  $('#app').innerHTML = `<header><div><b>Calling Manager</b><div class="muted">${esc(me.name || me.email)} · ${me.role}</div></div>
-  <div><button class="icon" onclick="editTpl()" title="WhatsApp message">WhatsApp msg</button> <button class="icon" onclick="logout()">Logout</button></div></header>
-  <nav>${tabs.map(([k, v]) => `<button class="${view === k ? 'on' : ''}" onclick="go('${k}')">${v}</button>`).join('')}</nav>
-  <main id="main"></main>`;
-  ({ today: viewToday, leads: viewLeads, dash: viewDash, import: viewImport, team: viewTeam })[view]();
+  const tabs = tabsFor();
+  if (!tabs.find(t => t[0] === view)) view = tabs[0][0];
+  $('#app').innerHTML = `<header><div><b>${esc(org.name)}</b><div class="muted">${esc(me.name || me.email)} · ${me.role}${me.is_super ? ' · super' : ''}</div></div>
+  <div><button class="icon" onclick="editTpl()">WhatsApp msg</button> <button class="icon" onclick="logout()">Logout</button></div></header>
+  <nav>${tabs.map(([k, v]) => `<button class="${view === k ? 'on' : ''}" onclick="go('${k}')">${esc(v)}</button>`).join('')}</nav>
+  ${banner()}<main id="main"></main>`;
+  ({ today: viewToday, leads: viewLeads, dash: viewDash, import: viewImport, team: viewTeam, settings: viewSettings, billing: viewBilling, platform: viewPlatform })[view]();
 }
 function editTpl() {
-  const t = prompt('WhatsApp message ({name} = lead ka naam):', getTpl());
+  const t = prompt('WhatsApp message ({name} = naam):', getTpl());
   if (t && t.trim()) { try { localStorage.setItem('wa_tpl', t.trim()); toast('Saved'); } catch (e) {} }
 }
 
-/* ---------- lead card + actions ---------- */
+/* ================= LEAD CARD + ACTIONS ================= */
 function callerOpts(sel, withNone) {
   return (withNone ? `<option value="">— Unassigned —</option>` : '') +
-    profiles.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name || p.id.slice(0, 6))}${p.role === 'admin' ? ' (admin)' : ''}</option>`).join('');
+    profiles.filter(p => p.active).map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(pname(p.id))}${p.role === 'admin' ? ' (admin)' : ''}</option>`).join('');
 }
 function leadCard(l) {
   const due = l.next_followup && l.next_followup <= today();
+  const cf = FIELDS().map(x => (l.custom || {})[x.key] ? `<div class="muted">${esc(x.label)}: ${esc(l.custom[x.key])}</div>` : '').join('');
   return `<div class="card">
   <div class="row"><b>${esc(l.name || 'No name')}</b><span class="badge s-${l.status}">${STATUS[l.status] || l.status}</span></div>
   <div class="muted">${esc(l.phone)}${l.city ? ' · ' + esc(l.city) : ''}</div>
+  ${cf}
   ${l.next_followup ? `<div class="${due ? 'due' : 'muted'}">Follow-up: ${l.next_followup}</div>` : ''}
   ${l.notes ? `<div class="note">${esc(l.notes)}</div>` : ''}
   ${me.role === 'admin' ? `<select onchange="assignOne('${l.id}',this.value)">${callerOpts(l.assigned_to, true)}</select>` : ''}
   <div class="btns">
-    <a class="btn call" href="tel:+91${l.phone}" onclick="afterCall('${l.id}')">Call</a>
+    <a class="btn call" href="tel:+${CC()}${l.phone}" onclick="afterCall('${l.id}')">Call</a>
     <button class="btn wa" onclick="sendWA('${l.id}')">WhatsApp</button>
     <button class="btn ghost" onclick="openLog('${l.id}')">Log</button>
     <button class="btn ghost" onclick="openHistory('${l.id}')">History</button>
+    <button class="btn ghost" onclick="editLead('${l.id}')">Edit</button>
   </div></div>`;
 }
 function afterCall(id) { setTimeout(() => openLog(id), 700); }
 
 async function sendWA(id) {
+  if (!guard()) return;
   const l = leads.find(x => x.id === id);
   const msg = getTpl().replace(/\{name\}/g, l.name || '');
-  window.open(`https://wa.me/91${l.phone}?text=${encodeURIComponent(msg)}`, '_blank');
-  const { error } = await db.from('call_logs').insert({ lead_id: id, user_id: me.id, type: 'whatsapp', outcome: 'WhatsApp sent' });
+  window.open(`https://wa.me/${CC()}${l.phone}?text=${encodeURIComponent(msg)}`, '_blank');
+  const { error } = await db.from('call_logs').insert({ lead_id: id, user_id: me.id, org_id: me.org_id, type: 'whatsapp', outcome: 'WhatsApp sent' });
   if (error) toast(error.message, true); else toast('WhatsApp logged');
 }
 function openLog(id) {
@@ -205,20 +394,15 @@ function openLog(id) {
   <div class="btns"><button class="btn call" onclick="saveLog('${id}')">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
   outcomeChg();
 }
-function outcomeChg() {
-  const o = OUT[+$('#lo').value];
-  $('#ld').value = o.days ? addDays(o.days) : '';
-}
+function outcomeChg() { const o = OUT[+$('#lo').value]; $('#ld').value = o.days ? addDays(o.days) : ''; }
 async function saveLog(id) {
-  const o = OUT[+$('#lo').value];
-  const note = $('#ln').value.trim();
-  const nf = $('#ld').value || null;
-  const { error } = await db.from('call_logs').insert({ lead_id: id, user_id: me.id, type: 'call', outcome: o.label, note: note || null });
+  if (!guard()) return;
+  const o = OUT[+$('#lo').value], note = $('#ln').value.trim(), nf = $('#ld').value || null;
+  const { error } = await db.from('call_logs').insert({ lead_id: id, user_id: me.id, org_id: me.org_id, type: 'call', outcome: o.label, note: note || null });
   if (error) return toast(error.message, true);
   const { error: e2 } = await db.from('leads').update({ status: o.status, next_followup: nf }).eq('id', id);
   if (e2) return toast(e2.message, true);
-  const l = leads.find(x => x.id === id);
-  l.status = o.status; l.next_followup = nf;
+  const l = leads.find(x => x.id === id); l.status = o.status; l.next_followup = nf;
   closeModal(); toast('Saved'); render();
 }
 async function openHistory(id) {
@@ -232,23 +416,64 @@ async function openHistory(id) {
     '<div class="btns"><button class="btn ghost" onclick="closeModal()">Close</button></div>');
 }
 async function assignOne(id, val) {
+  if (!guard()) return;
   const { error } = await db.from('leads').update({ assigned_to: val || null }).eq('id', id);
   if (error) return toast(error.message, true);
   leads.find(x => x.id === id).assigned_to = val || null;
   toast('Assigned');
 }
 
-/* ---------- today ---------- */
+/* ---------- add / edit lead ---------- */
+function customInputs(vals) {
+  return FIELDS().map(x => `<label>${esc(x.label)}</label><input data-cf="${esc(x.key)}" type="${x.type === 'number' ? 'number' : x.type === 'date' ? 'date' : 'text'}" value="${esc((vals || {})[x.key] || '')}">`).join('');
+}
+function readCustom() {
+  const c = {};
+  document.querySelectorAll('#modal [data-cf]').forEach(i => { const v = i.value.trim(); if (v) c[i.dataset.cf] = v; });
+  return c;
+}
+function editLead(id) {
+  const l = id ? leads.find(x => x.id === id) : { name: '', phone: '', city: '', notes: '', custom: {} };
+  const admin = me.role === 'admin';
+  modal(`<h3>${id ? 'Edit' : 'Add'} ${esc(LB().one)}</h3>
+  <label>Name</label><input id="en" value="${esc(l.name)}">
+  <label>Phone ${CC() === '91' ? '(10 digit)' : ''}</label><input id="ep" value="${esc(l.phone)}" ${id && !admin ? 'disabled' : ''} inputmode="tel">
+  <label>City / Area</label><input id="ec" value="${esc(l.city)}">
+  ${customInputs(l.custom)}
+  <label>Notes</label><textarea id="eno" rows="3">${esc(l.notes)}</textarea>
+  <div class="btns"><button class="btn call" onclick="saveLead('${id || ''}')">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
+}
+async function saveLead(id) {
+  if (!guard()) return;
+  const body = { name: $('#en').value.trim() || null, city: $('#ec').value.trim() || null, notes: $('#eno').value.trim() || null, custom: readCustom() };
+  if (!id || me.role === 'admin') {
+    const ph = normPhone($('#ep').value);
+    if (!ph) return toast('Sahi phone number daalein', true);
+    body.phone = ph;
+  }
+  if (id) {
+    const { error } = await db.from('leads').update(body).eq('id', id);
+    if (error) return toast(error.message.includes('duplicate') ? 'Ye number pehle se hai' : error.message, true);
+    Object.assign(leads.find(x => x.id === id), body);
+  } else {
+    const { data, error } = await db.from('leads').insert({ ...body, org_id: me.org_id }).select().single();
+    if (error) return toast(error.message.includes('duplicate') ? 'Ye number pehle se hai' : error.message, true);
+    leads.unshift(data);
+  }
+  closeModal(); toast('Saved'); render();
+}
+
+/* ================= TODAY ================= */
 function viewToday() {
   const t = today();
   const due = leads.filter(l => !CLOSED.includes(l.status) && (l.status === 'new' || (l.next_followup && l.next_followup <= t)))
     .sort((a, b) => (a.next_followup || '9999').localeCompare(b.next_followup || '9999'));
   $('#main').innerHTML = `<h2>Today's calls <span class="count">${due.length}</span></h2>` +
-    (due.length ? due.slice(0, 100).map(leadCard).join('') : '<p class="empty">No leads due today.</p>') +
-    (due.length > 100 ? '<p class="muted">Showing first 100.</p>' : '');
+    (due.length ? due.slice(0, 100).map(leadCard).join('') : '<p class="empty">Aaj koi call baaki nahi.</p>') +
+    (due.length > 100 ? '<p class="muted">Pehle 100 dikh rahe hain.</p>' : '');
 }
 
-/* ---------- leads ---------- */
+/* ================= LEADS ================= */
 function filtered() {
   const q = f.q.toLowerCase();
   return leads.filter(l =>
@@ -257,16 +482,17 @@ function filtered() {
     (!f.caller || (f.caller === 'none' ? !l.assigned_to : l.assigned_to === f.caller)));
 }
 function viewLeads() {
-  const admin = me.role === 'admin';
-  $('#main').innerHTML = `<h2>Leads <span class="count" id="cnt">0</span></h2>
+  const admin = me.role === 'admin', L = LB();
+  $('#main').innerHTML = `<div class="row"><h2>${esc(L.many)} <span class="count" id="cnt">0</span></h2>
+  ${admin ? `<div><button class="btn call" onclick="editLead('')">+ Add</button> <button class="btn ghost" onclick="exportCsv()">Export</button></div>` : ''}</div>
   <div class="filters">
     <input placeholder="Search name, phone, city" value="${esc(f.q)}" oninput="f.q=this.value;f.limit=50;drawList()">
     <select onchange="f.status=this.value;f.limit=50;drawList()"><option value="">All status</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${f.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
     ${admin ? `<select onchange="f.caller=this.value;f.limit=50;drawList()"><option value="">All callers</option><option value="none" ${f.caller === 'none' ? 'selected' : ''}>Unassigned</option>${callerOpts(f.caller)}</select>` : ''}
   </div>
-  ${admin ? `<div class="bulk"><div class="muted">Bulk assign (upar filter wali list me se). Pehle status/caller filter me "Unassigned" chunein.</div>
+  ${admin ? `<div class="bulk"><div class="muted">Bulk assign (upar filter wali list me se). Pehle caller filter me "Unassigned" chunein.</div>
     <select id="bulkTo">${callerOpts('')}</select>
-    <input id="bulkN" type="number" min="1" placeholder="Kitne leads? jaise 20, 50, 100 (khali = sabhi)">
+    <input id="bulkN" type="number" min="1" placeholder="Kitne? jaise 20, 50, 100 (khali = sabhi)">
     <div class="btns"><button class="btn call" onclick="bulkAssign()">Assign to selected caller</button><button class="btn ghost" onclick="distribute()">Distribute equally among callers</button></div></div>` : ''}
   <div id="list"></div>`;
   drawList();
@@ -274,7 +500,7 @@ function viewLeads() {
 function drawList() {
   const L = filtered();
   $('#cnt').textContent = L.length;
-  $('#list').innerHTML = (L.slice(0, f.limit).map(leadCard).join('') || '<p class="empty">No leads found.</p>') +
+  $('#list').innerHTML = (L.slice(0, f.limit).map(leadCard).join('') || '<p class="empty">Kuch nahi mila.</p>') +
     (L.length > f.limit ? `<div class="btns"><button class="btn ghost" onclick="f.limit+=50;drawList()">Show more</button></div>` : '');
 }
 async function applyAssign(groups) {
@@ -287,26 +513,35 @@ async function applyAssign(groups) {
   return true;
 }
 async function bulkAssign() {
+  if (!guard()) return;
   let ids = filtered().map(l => l.id);
-  const to = $('#bulkTo').value;
-  const n = parseInt($('#bulkN').value, 10);
+  const to = $('#bulkTo').value, n = parseInt($('#bulkN').value, 10);
   if (n > 0) ids = ids.slice(0, n);
-  if (!ids.length) return toast('No leads in filter', true);
-  if (!confirm(`Assign ${ids.length} leads to ${pname(to)}?`)) return;
+  if (!ids.length) return toast('Filter me koi lead nahi', true);
+  if (!confirm(`${ids.length} leads ko ${pname(to)} ko assign karein?`)) return;
   if (await applyAssign({ [to]: ids })) { await loadLeads(); toast('Assigned'); viewLeads(); }
 }
 async function distribute() {
-  const callers = profiles.filter(p => p.role === 'caller');
+  if (!guard()) return;
+  const callers = profiles.filter(p => p.role === 'caller' && p.active);
   const ids = filtered().map(l => l.id);
-  if (!callers.length) return toast('No callers in Team', true);
-  if (!ids.length) return toast('No leads in filter', true);
-  if (!confirm(`Distribute ${ids.length} leads equally among ${callers.length} callers?`)) return;
+  if (!callers.length) return toast('Team me koi caller nahi', true);
+  if (!ids.length) return toast('Filter me koi lead nahi', true);
+  if (!confirm(`${ids.length} leads ko ${callers.length} callers me barabar baantein?`)) return;
   const groups = {};
   ids.forEach((id, i) => { const c = callers[i % callers.length].id; (groups[c] = groups[c] || []).push(id); });
   if (await applyAssign(groups)) { await loadLeads(); toast('Distributed'); viewLeads(); }
 }
+function exportCsv() {
+  const F = FIELDS();
+  const head = ['name', 'phone', 'city', 'status', 'next_followup', 'assigned_to', 'notes', ...F.map(x => x.label)];
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const rows = filtered().map(l => [l.name, l.phone, l.city, l.status, l.next_followup, pname(l.assigned_to), l.notes, ...F.map(x => (l.custom || {})[x.key])].map(q).join(','));
+  const b = new Blob(['\ufeff' + head.map(q).join(',') + '\n' + rows.join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'leads.csv'; a.click();
+}
 
-/* ---------- dashboard ---------- */
+/* ================= DASHBOARD ================= */
 function viewDash() {
   $('#main').innerHTML = `<h2>Dashboard</h2>
   <select onchange="dash.period=this.value;drawDash()">
@@ -337,38 +572,34 @@ async function drawDash() {
   const rows = Object.entries(by).sort((a, b) => b[1].call - a[1].call).map(([u, x]) =>
     `<tr><td>${esc(pname(u))}</td><td>${x.call}</td><td>${x.wa}</td><td>${x.int}</td><td>${x.conv}</td><td>${x.np}</td></tr>`).join('');
   const dd = $('#dd'); if (!dd) return;
-  dd.innerHTML = `<div class="chips" style="margin-top:12px"><div class="chip">Total leads: <b>${leads.length}</b></div><div class="chip">Unassigned: <b>${unassigned}</b></div>
+  dd.innerHTML = `<div class="chips" style="margin-top:12px"><div class="chip">Total: <b>${leads.length}</b></div><div class="chip">Unassigned: <b>${unassigned}</b></div>
     ${Object.entries(STATUS).map(([k, v]) => `<div class="chip">${v}: <b>${counts[k] || 0}</b></div>`).join('')}</div>
-    <div class="tablewrap"><table><tr><th>Caller</th><th>Calls</th><th>WhatsApp</th><th>Interested</th><th>Converted</th><th>Not picked</th></tr>${rows || '<tr><td colspan="6" class="empty">No activity in this period.</td></tr>'}</table></div>`;
+    <div class="tablewrap"><table><tr><th>Caller</th><th>Calls</th><th>WhatsApp</th><th>Interested</th><th>Converted</th><th>Not picked</th></tr>${rows || '<tr><td colspan="6" class="empty">Is period me koi activity nahi.</td></tr>'}</table></div>`;
 }
 
-/* ---------- import ---------- */
+/* ================= IMPORT ================= */
 function viewImport() {
   pending = null;
-  $('#main').innerHTML = `<h2>Import leads</h2>
-  <p class="muted">Excel (.xlsx) or CSV file. Columns: <b>name, phone, city, notes</b>. Phone is required. Duplicate numbers are skipped automatically.</p>
+  const extra = FIELDS().map(x => x.label).join(', ');
+  $('#main').innerHTML = `<h2>Import ${esc(LB().many.toLowerCase())}</h2>
+  <p class="muted">Excel (.xlsx) ya CSV. Phone wala column app khud pehchan leta hai. Columns: <b>name, phone, city, notes</b>${extra ? ', ' + esc(extra) : ''}. Duplicate numbers skip ho jate hain.</p>
   <input type="file" id="file" accept=".csv,.xlsx,.xls" onchange="onFile(this.files[0])">
   <div id="imp"></div>
-  <p><a href="#" onclick="sample();return false">Download sample CSV</a></p>`;
+  <p><a href="#" onclick="sample();return false">Sample CSV download</a></p>`;
 }
 function sample() {
-  const b = new Blob(['name,phone,city,notes\nRavi Kumar,9876543210,Ranchi,Interested in plot\n'], { type: 'text/csv' });
+  const F = FIELDS().map(x => x.label);
+  const b = new Blob([['name', 'phone', 'city', 'notes', ...F].join(',') + '\nRavi Kumar,9876543210,Ranchi,Interested' + ',' .repeat(F.length) + '\n'], { type: 'text/csv' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'sample-leads.csv'; a.click();
-}
-function pick(row, keys) {
-  for (const k of Object.keys(row)) if (keys.includes(k.toLowerCase().trim())) return String(row[k] ?? '').trim();
-  return '';
 }
 async function onFile(file) {
   if (!file) return;
   try {
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
     const grid = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: false, blankrows: false });
-    const cellDigits = v => String(v ?? '').replace(/\D/g, '');
-    const isPhoneCell = v => { const d = cellDigits(v); return d.length >= 10 && d.length <= 13; };
+    const isPhoneCell = v => !!normPhone(v) && String(v).replace(/\D/g, '').length <= 15;
     const sampleRows = grid.slice(0, 200);
     const ncol = Math.max(0, ...sampleRows.map(r => r.length));
-    // phone column = the column where most cells look like phone numbers
     let pc = -1, best = 0;
     for (let c = 0; c < ncol; c++) { let n = 0; sampleRows.forEach(r => { if (isPhoneCell(r[c])) n++; }); if (n > best) { best = n; pc = c; } }
     const first = grid[0] || [];
@@ -383,59 +614,241 @@ async function onFile(file) {
     if (nc < 0 && pc >= 0) {
       for (let c = 0; c < ncol; c++) {
         if (c === pc) continue;
-        const sample = grid.slice(hasHeader ? 1 : 0, 50).map(r => String(r[c] ?? '').trim()).filter(Boolean);
-        if (sample.length && sample.filter(s => /[A-Za-zऀ-ॿ]/.test(s)).length / sample.length > 0.6) { nc = c; break; }
+        const smp = grid.slice(hasHeader ? 1 : 0, 50).map(r => String(r[c] ?? '').trim()).filter(Boolean);
+        if (smp.length && smp.filter(s => /[A-Za-z\u0900-\u097F]/.test(s)).length / smp.length > 0.6) { nc = c; break; }
       }
     }
+    const cfi = FIELDS().map(x => ({ key: x.key, idx: H.findIndex(h => h === x.label.toLowerCase().trim() || h === x.key) })).filter(x => x.idx >= 0);
     const rows = grid.slice(hasHeader ? 1 : 0);
     const map = new Map(); let invalid = 0, dupInFile = 0;
     rows.forEach(r => {
-      const digits = pc >= 0 ? cellDigits(r[pc]) : '';
-      if (digits.length < 10) { invalid++; return; }
-      const phone = digits.slice(-10);
+      const phone = pc >= 0 ? normPhone(r[pc]) : '';
+      if (!phone) { invalid++; return; }
       if (map.has(phone)) { dupInFile++; return; }
       const g = i => (i >= 0 && r[i] != null && String(r[i]).trim()) ? String(r[i]).trim() : null;
-      map.set(phone, { phone, name: g(nc), city: g(cc), notes: g(tc) });
+      const custom = {}; cfi.forEach(x => { const v = g(x.idx); if (v) custom[x.key] = v; });
+      map.set(phone, { org_id: me.org_id, phone, name: g(nc), city: g(cc), notes: g(tc), custom });
     });
     pending = [...map.values()];
     const colName = i => i < 0 ? 'not found' : (hasHeader ? '"' + first[i] + '"' : 'column ' + (i + 1));
-    const detected = `Phone: ${colName(pc)} · Name: ${colName(nc)} · City: ${colName(cc)}`;
+    const pl = planOf(org.plan_id);
+    const room = pl ? Math.max(0, pl.max_leads - leads.length) : null;
     $('#imp').innerHTML = `<div class="card"><div>Rows in file: <b>${rows.length}</b></div><div>Valid unique numbers: <b>${pending.length}</b></div>
     <div class="muted">Invalid/missing phone: ${invalid} · Duplicates inside file: ${dupInFile}</div>
-    <div class="muted">Detected → ${esc(detected)}</div>
-    <div class="btns"><button class="btn call" onclick="doImport()" ${pending.length ? '' : 'disabled'}>Import ${pending.length} leads</button></div></div>`;
-  } catch (e) { toast('Could not read file: ' + e.message, true); }
+    <div class="muted">Detected → Phone: ${esc(colName(pc))} · Name: ${esc(colName(nc))} · City: ${esc(colName(cc))}${cfi.length ? ' · Custom: ' + cfi.length : ''}</div>
+    ${room !== null && pending.length > room ? `<div class="due">Aapke plan me sirf ${room.toLocaleString('en-IN')} aur contacts ki jagah hai. Plan upgrade karein.</div>` : ''}
+    <div class="btns"><button class="btn call" onclick="doImport()" ${pending.length ? '' : 'disabled'}>Import ${pending.length} ${esc(LB().many.toLowerCase())}</button></div></div>`;
+  } catch (e) { toast('File nahi padh paaye: ' + e.message, true); }
 }
 async function doImport() {
-  if (!pending || !pending.length) return;
+  if (!pending || !pending.length || !guard()) return;
   const box = $('#imp'); let added = 0;
   for (const [i, part] of chunks(pending, 500).entries()) {
     box.innerHTML = `<p class="muted">Importing… ${Math.min((i + 1) * 500, pending.length)} / ${pending.length}</p>`;
-    const { data, error } = await db.from('leads').upsert(part, { onConflict: 'phone', ignoreDuplicates: true }).select('id');
-    if (error) { box.innerHTML = ''; return toast(error.message, true); }
+    const { data, error } = await db.from('leads').upsert(part, { onConflict: 'org_id,phone', ignoreDuplicates: true }).select('id');
+    if (error) { box.innerHTML = `<div class="card"><div class="due">${esc(error.message)}</div><div class="muted">${added} contacts pehle import ho chuke hain.</div></div>`; await loadLeads(); return; }
     added += data.length;
   }
   const total = pending.length; pending = null;
   await loadLeads();
-  box.innerHTML = `<div class="card"><b>Done.</b><div>New leads added: <b>${added}</b></div><div class="muted">Already in system (skipped): ${total - added}</div>
-  <div class="btns"><button class="btn call" onclick="go('leads')">Go to Leads and assign</button></div></div>`;
+  box.innerHTML = `<div class="card"><b>Done.</b><div>Naye add hue: <b>${added}</b></div><div class="muted">Pehle se maujood (skip): ${total - added}</div>
+  <div class="btns"><button class="btn call" onclick="go('leads')">Leads par jayein aur assign karein</button></div></div>`;
 }
 
-/* ---------- team ---------- */
-function viewTeam() {
-  $('#main').innerHTML = `<h2>Team</h2>
-  <p class="muted">New member: Supabase → Authentication → Users → Add user. Wo yahan automatically dikhega. Yahan naam aur role set karein.</p>` +
-  profiles.map(p => `<div class="card">
+/* ================= TEAM ================= */
+async function viewTeam() {
+  const pl = planOf(org.plan_id);
+  const used = profiles.filter(p => p.active).length;
+  const cap = pl ? pl.max_users + (org.extra_users || 0) : '?';
+  $('#main').innerHTML = `<h2>Team <span class="count">${used}/${cap}</span></h2>
+  <div class="card"><b>Team member ko kaise jodein</b>
+  <p class="muted" style="margin:4px 0 8px">Member ko ye link bhejein. Wo apna account banakar seedha aapki company me caller ke roop me jud jayega.</p>
+  <div id="inv"><span class="muted">Loading…</span></div></div><div id="mem"></div>`;
+  drawMembers();
+  const { data, error } = await db.rpc('get_invite');
+  if (error) { const e = $('#inv'); if (e) e.textContent = error.message; return; }
+  drawInvite(data);
+}
+function drawInvite(code) {
+  const link = location.origin + location.pathname + '?join=' + code;
+  const e = $('#inv'); if (!e) return;
+  e.innerHTML = `<div class="code">${esc(code)}</div>
+  <div class="btns"><button class="btn call" onclick="copyText('${link}')">Copy join link</button><button class="btn ghost" onclick="copyText('${code}')">Copy code</button><button class="btn ghost" onclick="regenInvite()">Naya code banayein</button></div>`;
+}
+async function regenInvite() {
+  if (!confirm('Purana code kaam karna band kar dega. Naya banayein?')) return;
+  const { data, error } = await db.rpc('regen_invite');
+  if (error) return toast(error.message, true);
+  drawInvite(data); toast('Naya code ban gaya');
+}
+function drawMembers() {
+  const e = $('#mem'); if (!e) return;
+  e.innerHTML = profiles.map(p => `<div class="card">
+    <div class="row"><b>${esc(pname(p.id))}</b><span class="badge ${p.active ? 'b-ok' : 'b-bad'}">${p.active ? 'Active' : 'Band'}</span></div>
+    <div class="muted">${esc(p.email || '')}</div>
     <label>Name</label><input id="pn-${p.id}" value="${esc(p.name || '')}">
-    <label>Role</label><select id="pr-${p.id}" ${p.id === me.id ? 'disabled' : ''}><option value="caller" ${p.role === 'caller' ? 'selected' : ''}>Caller</option><option value="admin" ${p.role === 'admin' ? 'selected' : ''}>Admin</option></select>
+    <div class="grid2"><div><label>Role</label><select id="pr-${p.id}" ${p.id === me.id ? 'disabled' : ''}><option value="caller" ${p.role === 'caller' ? 'selected' : ''}>Caller</option><option value="admin" ${p.role === 'admin' ? 'selected' : ''}>Admin</option></select></div>
+    <div><label>Status</label><select id="pa-${p.id}" ${p.id === me.id ? 'disabled' : ''}><option value="1" ${p.active ? 'selected' : ''}>Active</option><option value="0" ${p.active ? '' : 'selected'}>Band (login nahi kar sakega)</option></select></div></div>
     <div class="btns"><button class="btn call" onclick="saveProfile('${p.id}')">Save</button></div></div>`).join('');
 }
 async function saveProfile(id) {
-  const name = $('#pn-' + id).value.trim(), role = $('#pr-' + id).value;
-  const { error } = await db.from('profiles').update({ name, role }).eq('id', id);
+  const name = $('#pn-' + id).value.trim(), role = $('#pr-' + id).value, active = $('#pa-' + id).value === '1';
+  const pl = planOf(org.plan_id), p = profiles.find(x => x.id === id);
+  if (active && !p.active && pl && profiles.filter(x => x.active).length >= pl.max_users + (org.extra_users || 0)) return toast('User limit poori ho chuki hai. Plan upgrade karein.', true);
+  const { error } = await db.from('profiles').update({ name, role, active }).eq('id', id);
   if (error) return toast(error.message, true);
-  const p = profiles.find(x => x.id === id); p.name = name; p.role = role;
-  toast('Saved');
+  Object.assign(p, { name, role, active });
+  toast('Saved'); viewTeam();
+}
+
+/* ================= SETTINGS ================= */
+function viewSettings() {
+  const c = cfg();
+  sd = { name: org.name, cc: CC(), one: c.one || 'Lead', many: c.many || 'Leads', fields: JSON.parse(JSON.stringify(c.fields || [])) };
+  $('#main').innerHTML = `<h2>Company settings</h2>
+  <div class="card"><label>Company ka naam</label><input id="s-name" value="${esc(sd.name)}">
+  <label>Country code (phone ke aage)</label><input id="s-cc" value="${esc(sd.cc)}" inputmode="numeric">
+  <div class="muted">India = 91. Numbers bina country code ke store hote hain.</div></div>
+  <div class="card"><b>Aapke business me contacts ko kya kehte hain?</b>
+  <div class="grid2"><div><label>Ek (singular)</label><input id="s-one" value="${esc(sd.one)}" placeholder="Lead / Patient / Student"></div>
+  <div><label>Zyada (plural)</label><input id="s-many" value="${esc(sd.many)}" placeholder="Leads / Patients / Students"></div></div></div>
+  <div class="card"><b>Extra fields</b><div class="muted">Apne business ke hisaab se jo bhi details chahiye (jaise Budget, Course, Policy no.).</div>
+  ${org.plan_id === 'starter' && !me.is_super
+    ? `<div class="note">Custom fields Growth plan se milte hain. <a style="text-decoration:underline;cursor:pointer" onclick="go('billing')">Plan upgrade karein</a></div>`
+    : `<div id="fl"></div><div class="btns"><button class="btn ghost" onclick="addField()">+ Field jodein</button></div>`}</div>
+  <div class="btns"><button class="btn call" onclick="saveSettings()">Save settings</button></div>`;
+  drawFields();
+}
+function drawFields() {
+  if (!$('#fl')) return;
+  $('#fl').innerHTML = sd.fields.map((x, i) => `<div class="grid2" style="margin-top:8px">
+    <input value="${esc(x.label)}" placeholder="Field ka naam" oninput="sd.fields[${i}].label=this.value">
+    <div style="display:flex;gap:6px"><select onchange="sd.fields[${i}].type=this.value"><option value="text" ${x.type === 'text' ? 'selected' : ''}>Text</option><option value="number" ${x.type === 'number' ? 'selected' : ''}>Number</option><option value="date" ${x.type === 'date' ? 'selected' : ''}>Date</option></select>
+    <button class="icon" onclick="sd.fields.splice(${i},1);drawFields()">✕</button></div></div>`).join('') || '<p class="muted">Abhi koi extra field nahi.</p>';
+}
+function addField() { sd.fields.push({ key: '', label: '', type: 'text' }); drawFields(); }
+async function saveSettings() {
+  if (!guard()) return;
+  const used = new Set();
+  const fields = [];
+  sd.fields.forEach((x, i) => {
+    const label = x.label.trim(); if (!label) return;
+    let key = x.key || label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'field' + i;
+    while (used.has(key)) key += '_';
+    used.add(key);
+    fields.push({ key, label, type: x.type || 'text' });
+  });
+  const settings = { ...cfg(), cc: ($('#s-cc').value.replace(/\D/g, '') || '91'), one: $('#s-one').value.trim() || 'Lead', many: $('#s-many').value.trim() || 'Leads', fields };
+  const { error } = await db.rpc('update_org_settings', { p_name: $('#s-name').value.trim(), p_settings: settings });
+  if (error) return toast(error.message, true);
+  await loadOrg(); toast('Saved'); render();
+}
+
+/* ================= BILLING ================= */
+async function viewBilling() {
+  const s = orgState(), cur = planOf(org.plan_id);
+  $('#main').innerHTML = `<h2>Billing</h2>
+  <div class="card"><div class="row"><b>${esc(cur ? cur.name : org.plan_id)} plan</b><span class="badge ${s.ok ? (s.days <= 5 ? 'b-warn' : 'b-ok') : 'b-bad'}">${esc(s.label)}</span></div>
+  <div class="muted">${org.status === 'trial' ? 'Trial khatam: ' + org.trial_ends : (org.paid_until ? 'Valid till: ' + org.paid_until : '')} ${s.ok ? '(' + s.days + ' din baaki)' : ''}</div></div>
+  <h3>Plan chunein</h3>
+  <div class="plans" style="padding:0 0 10px">${plans.filter(p => p.active).map(p => planCard(p, org.plan_id)).join('')}</div>
+  <div class="card"><b>Payment karein (UPI / bank transfer)</b>
+  <label>Plan</label><select id="bp" onchange="calcAmt()">${plans.filter(p => p.active).map(p => `<option value="${p.id}" ${p.id === org.plan_id ? 'selected' : ''}>${esc(p.name)} (${rupee(p.price_month)}/month)</option>`).join('')}</select>
+  <label>Kitne samay ke liye</label><select id="bm" onchange="calcAmt()">${[[1, '1 mahina'], [3, '3 mahine'], [6, '6 mahine'], [12, '12 mahine (saalana, discount)']].map(([m, t]) => `<option value="${m}">${t}</option>`).join('')}</select>
+  ${org.launch_offer ? '<div class="note">Launch offer lagu hai: special monthly price aur setup fee free.</div>' : `<label style="display:flex;align-items:center;margin:4px 0 8px"><input type="checkbox" id="bs" onchange="calcAmt()">Done-for-you setup chahiye (one-time)</label>`}
+  <div id="bamt" style="margin:6px 0"></div>
+  <div id="bupi" class="note"></div>
+  <label>Payment ke baad UTR / Transaction ID likhein</label><input id="bref" placeholder="12 digit UTR">
+  <div class="btns"><button class="btn call" onclick="submitPay()">Payment submit karein</button></div>
+  <div class="muted" style="margin-top:6px">Verify hote hi plan chalu ho jayega (aam taur par kuch ghante me). Tax invoice DR Ventures ki taraf se milega.</div></div>
+  <h3>Payment history</h3><div id="ph"><p class="muted">Loading…</p></div>`;
+  calcAmt();
+  const { data, error } = await db.from('payments').select('*').eq('org_id', org.id).order('created_at', { ascending: false });
+  const e = $('#ph'); if (!e) return;
+  if (error) { e.textContent = error.message; return; }
+  e.innerHTML = data.length ? `<div class="tablewrap"><table><tr><th>Date</th><th>Plan</th><th>Amount</th><th>UTR</th><th>Status</th></tr>${data.map(r => `<tr><td>${new Date(r.created_at).toLocaleDateString('en-IN')}</td><td>${esc(r.plan_id)} × ${r.months}m</td><td>${rupee(r.amount)}<div class="muted">GST ${rupee(r.gst)}${r.setup ? ' · setup' : ''}</div></td><td>${esc(r.reference)}</td><td><span class="badge ${r.status === 'approved' ? 'b-ok' : r.status === 'rejected' ? 'b-bad' : 'b-warn'}">${r.status}</span>${r.note ? `<div class="muted">${esc(r.note)}</div>` : ''}</td></tr>`).join('')}</table></div>` : '<p class="muted">Abhi koi payment nahi.</p>';
+}
+function curQuote() { const s = $('#bs'); return quote($('#bp').value, +$('#bm').value, !!(s && s.checked)); }
+function payAmount() { return curQuote().total; }
+function calcAmt() {
+  const q = curQuote(), amt = q.total;
+  $('#bamt').innerHTML = `<div class="muted">Plan: ${rupee(q.base - q.setup)}${q.setup ? ' · Setup: ' + rupee(q.setup) : ''} · GST ${q.g}%: ${rupee(q.gst)}</div>
+    <div style="font-size:22px;font-weight:700">Total: ${rupee(amt)}</div>`;
+  const upi = platform.upi_id;
+  $('#bupi').innerHTML = upi
+    ? `UPI ID: <b>${esc(upi)}</b> (${esc(platform.payee_name || '')})<br>${platform.whatsapp ? 'Help: WhatsApp ' + esc(platform.whatsapp) + '<br>' : ''}
+       <a class="btn call" style="margin-top:8px" href="upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(platform.payee_name || BRAND)}&am=${amt}&cu=INR&tn=${encodeURIComponent(BRAND + ' subscription')}">UPI app me pay karein</a>`
+    : 'Payment details abhi set nahi hain. Support se sampark karein.';
+}
+async function submitPay() {
+  const ref = $('#bref').value.trim();
+  if (ref.length < 6) return toast('UTR / Transaction ID likhein', true);
+  const { error } = await db.from('payments').insert({ plan_id: $('#bp').value, months: +$('#bm').value, setup: !!($('#bs') && $('#bs').checked), reference: ref, org_id: me.org_id, amount: payAmount() });
+  if (error) return toast(error.message, true);
+  toast('Submit ho gaya. Verification ke baad plan chalu hoga.'); viewBilling();
+}
+
+/* ================= PLATFORM (super admin) ================= */
+let plat = { orgs: [], pays: [] };
+async function viewPlatform() {
+  if (!me.is_super) return;
+  $('#main').innerHTML = '<p class="muted">Loading…</p>';
+  const [o, p] = await Promise.all([db.rpc('super_overview'), db.from('payments').select('*').order('created_at', { ascending: false }).limit(200)]);
+  if (o.error) return toast(o.error.message, true);
+  plat.orgs = o.data || []; plat.pays = p.data || [];
+  const on = id => (plat.orgs.find(x => x.id === id) || {}).name || id.slice(0, 6);
+  const pend = plat.pays.filter(x => x.status === 'pending');
+  const st = o => { const d = o.status === 'trial' ? daysTo(o.trial_ends) : (o.paid_until ? daysTo(o.paid_until) : -1); return { d, ok: o.status !== 'suspended' && d >= 0 }; };
+  const mrr = plat.orgs.filter(o => o.status === 'active' && st(o).ok).reduce((a, o) => a + ((planOf(o.plan_id) || {}).price_month || 0), 0);
+  $('#main').innerHTML = `<h2>Platform</h2>
+  <div class="chips"><div class="chip">Companies: <b>${plat.orgs.length}</b></div><div class="chip">Paid active: <b>${plat.orgs.filter(o => o.status === 'active' && st(o).ok).length}</b></div>
+  <div class="chip">Trial: <b>${plat.orgs.filter(o => o.status === 'trial' && st(o).ok).length}</b></div><div class="chip">Monthly (approx): <b>${rupee(mrr)}</b></div></div>
+  <h3>Pending payments <span class="count">${pend.length}</span></h3>
+  ${pend.map(x => `<div class="card"><div class="row"><b>${esc(on(x.org_id))}</b><b>${rupee(x.amount)}</b></div>
+    <div class="muted">${esc(x.plan_id)} × ${x.months} mahina · UTR: <b>${esc(x.reference)}</b> · ${new Date(x.created_at).toLocaleString('en-IN')}</div>
+    <div class="btns"><button class="btn call" onclick="decide('${x.id}',true)">Approve</button><button class="btn danger" onclick="decide('${x.id}',false)">Reject</button></div></div>`).join('') || '<p class="muted">Koi pending payment nahi.</p>'}
+  <h3>Companies</h3>
+  <div class="tablewrap"><table><tr><th>Company</th><th>Plan</th><th>Status</th><th>Users</th><th>Leads</th><th></th></tr>
+  ${plat.orgs.map(o => { const s = st(o); return `<tr><td><b>${esc(o.name)}</b><div class="muted">${esc(o.admin_email || '')}</div></td><td>${esc(o.plan_id)}</td>
+    <td><span class="badge ${s.ok ? 'b-ok' : 'b-bad'}">${esc(o.status)}</span><div class="muted">${o.status === 'trial' ? 'till ' + o.trial_ends : (o.paid_until ? 'till ' + o.paid_until : '')}</div></td>
+    <td>${o.users}</td><td>${Number(o.leads).toLocaleString('en-IN')}</td><td><button class="icon" onclick="editOrg('${o.id}')">Edit</button></td></tr>`; }).join('')}</table></div>
+  <h3>Aapke payment details</h3>
+  <div class="card"><label>UPI ID</label><input id="ps-upi" value="${esc(platform.upi_id)}">
+  <label>Payee name</label><input id="ps-pn" value="${esc(platform.payee_name)}">
+  <label>Support WhatsApp number</label><input id="ps-wa" value="${esc(platform.whatsapp)}">
+  <div class="btns"><button class="btn call" onclick="savePlatform()">Save</button></div></div>`;
+}
+async function decide(id, ok) {
+  const note = ok ? null : prompt('Reject karne ka reason (optional):') || null;
+  if (!ok && note === null && !confirm('Bina reason ke reject karein?')) return;
+  const { error } = await db.rpc('decide_payment', { p_id: id, p_approve: ok, p_note: note });
+  if (error) return toast(error.message, true);
+  toast(ok ? 'Approved. Plan chalu.' : 'Rejected'); viewPlatform();
+}
+function editOrg(id) {
+  const o = plat.orgs.find(x => x.id === id);
+  modal(`<h3>${esc(o.name)}</h3>
+  <label>Plan</label><select id="eo-p">${plans.map(p => `<option value="${p.id}" ${p.id === o.plan_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+  <label>Status</label><select id="eo-s">${['trial', 'active', 'suspended'].map(s => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select>
+  <div class="grid2"><div><label>Trial ends</label><input type="date" id="eo-t" value="${o.trial_ends || ''}"></div><div><label>Paid until</label><input type="date" id="eo-d" value="${o.paid_until || ''}"></div></div>
+  <label>Extra users</label><input type="number" min="0" id="eo-x" value="${o.extra_users || 0}">
+  <label style="display:flex;align-items:center;margin:4px 0 8px"><input type="checkbox" id="eo-l" ${o.launch_offer ? 'checked' : ''}>Launch offer (pehle 50 customers: special price + free setup)</label>
+  <div class="btns"><button class="btn call" onclick="saveOrg('${id}')">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
+}
+async function saveOrg(id) {
+  const body = { plan_id: $('#eo-p').value, status: $('#eo-s').value, trial_ends: $('#eo-t').value || null, paid_until: $('#eo-d').value || null, extra_users: +$('#eo-x').value || 0, launch_offer: $('#eo-l').checked };
+  if (!body.trial_ends) delete body.trial_ends;
+  const { error } = await db.from('organizations').update(body).eq('id', id);
+  if (error) return toast(error.message, true);
+  closeModal(); toast('Saved');
+  if (id === org.id) await loadOrg();
+  viewPlatform();
+}
+async function savePlatform() {
+  const rows = [['upi_id', $('#ps-upi').value.trim()], ['payee_name', $('#ps-pn').value.trim()], ['whatsapp', $('#ps-wa').value.trim()]].map(([key, value]) => ({ key, value }));
+  const { error } = await db.from('platform_settings').upsert(rows, { onConflict: 'key' });
+  if (error) return toast(error.message, true);
+  rows.forEach(r => platform[r.key] = r.value); toast('Saved');
 }
 
 boot();
