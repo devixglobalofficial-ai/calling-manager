@@ -281,7 +281,7 @@ async function doOnboard() {
   const { data: { user } } = await db.auth.getUser();
   await start(user);
 }
-async function logout() { await db.auth.signOut(); me = null; org = null; leads = []; profiles = []; showAuth('', 'login'); }
+async function logout() { stopReminders(); await db.auth.signOut(); me = null; org = null; leads = []; profiles = []; showAuth('', 'login'); }
 
 async function boot() {
   const { data: { session } } = await db.auth.getSession();
@@ -314,12 +314,13 @@ async function start(user) {
     if (waReady) { const tp = await db.from('wa_templates').select('*').order('created_at', { ascending: false }); waTpls = tp.data || []; }
     view = me.role === 'admin' ? 'dash' : 'today';
     render();
+    startReminders();
   } catch (e) { showAuth('Error: ' + e.message, 'login'); }
 }
 async function loadOrg() {
   // Naye SQL (zentro_plans / wa) na chale hon tab bhi app khule: columns ek ek karke kam karte hain
   let last;
-  for (const cols of [ORG_BASE + ',launch_offer,wallet_balance', ORG_BASE + ',launch_offer', ORG_BASE]) {
+  for (const cols of [ORG_BASE + ',launch_offer,wallet_balance,calling_mode,ai_voice_enabled,per_minute_rate', ORG_BASE + ',launch_offer,wallet_balance', ORG_BASE + ',launch_offer', ORG_BASE]) {
     const { data, error } = await db.from('organizations').select(cols).eq('id', me.org_id).single();
     if (!error) { org = data; waReady = 'wallet_balance' in data; return; }
     last = error;
@@ -340,12 +341,17 @@ function tabsFor() {
   const L = LB();
   const t = me.role === 'admin'
     ? [['dash','Dashboard'],['leads',L.many],['import','Import'],['team','Team'],['settings','Settings'],['billing','Billing']]
-    : [['today','Today'],['leads','All ' + L.many.toLowerCase()]];
+    : [['today','Today' + (myDue() ? ' (' + myDue() + ')' : '')],['leads','All ' + L.many.toLowerCase()]];
   if (waReady) t.splice(me.role === 'admin' ? 2 : t.length, 0, ['wa', 'WhatsApp']);
   if (me.is_super) t.push(['platform','Platform']);
   return t;
 }
 function banner() {
+  const s = orgState();
+  if (window.Notification && Notification.permission === 'default') return `<div class="banner">Naye leads aur aaj ke follow-ups ka alert chahiye? <a onclick="askNotif()">Alerts on karein</a></div>` + banner2();
+  return banner2();
+}
+function banner2() {
   const s = orgState();
   if (!s.ok) return `<div class="banner bad">${esc(s.label)}. Naya data save nahi hoga. ${me.role === 'admin' ? `<a onclick="go('billing')">Plan renew karein</a>` : 'Admin se renew karne ko kahein.'}</div>`;
   if (org.status === 'trial') return `<div class="banner">Free trial: <b>${s.days}</b> din baaki. ${me.role === 'admin' ? `<a onclick="go('billing')">Plan lein</a>` : ''}</div>`;
@@ -358,7 +364,7 @@ function render() {
   $('#app').innerHTML = `<header><div><b>${esc(org.name)}</b><div class="muted">${esc(me.name || me.email)} · ${me.role}${me.is_super ? ' · super' : ''}</div></div>
   <div><button class="icon" onclick="editTpl()">WhatsApp msg</button> <button class="icon" onclick="logout()">Logout</button></div></header>
   <nav>${tabs.map(([k, v]) => `<button class="${view === k ? 'on' : ''}" onclick="go('${k}')">${esc(v)}</button>`).join('')}</nav>
-  ${banner()}<main id="main"></main>`;
+  ${callBar()}${banner()}<main id="main"></main>`;
   ({ today: viewToday, leads: viewLeads, dash: viewDash, import: viewImport, team: viewTeam, settings: viewSettings, billing: viewBilling, platform: viewPlatform, wa: viewWA })[view]();
 }
 function editTpl() {
@@ -376,14 +382,15 @@ function leadCard(l) {
   const cf = FIELDS().map(x => (l.custom || {})[x.key] ? `<div class="muted">${esc(x.label)}: ${esc(l.custom[x.key])}</div>` : '').join('');
   return `<div class="card">
   <div class="row"><b>${esc(l.name || 'No name')}</b><span class="badge s-${l.status}">${STATUS[l.status] || l.status}</span></div>
-  <div class="muted">${esc(l.phone)}${l.city ? ' · ' + esc(l.city) : ''}</div>
+  <div class="muted">${esc(l.phone)}${l.city ? ' · ' + esc(l.city) : ''}${l.source ? ' · via ' + esc(l.source) : ''}</div>
   ${cf}
   ${l.next_followup ? `<div class="${due ? 'due' : 'muted'}">Follow-up: ${l.next_followup}</div>` : ''}
   ${l.notes ? `<div class="note">${esc(l.notes)}</div>` : ''}
   ${me.role === 'admin' ? `<select onchange="assignOne('${l.id}',this.value)">${callerOpts(l.assigned_to, true)}</select>` : ''}
   <div class="btns">
-    <a class="btn call" href="tel:+${CC()}${l.phone}" onclick="afterCall('${l.id}')">Call</a>
+    ${callBtns(l)}
     <button class="btn wa" onclick="sendWA('${l.id}')">WhatsApp</button>
+    <button class="btn ghost" onclick="openFiles('${l.id}')">📎 PDF</button>
     <button class="btn ghost" onclick="openLog('${l.id}')">Log</button>
     <button class="btn ghost" onclick="openHistory('${l.id}')">History</button>
     ${waReady ? `<button class="btn ghost" onclick="openChat('${l.id}')">Chat</button>` : ''}
@@ -563,7 +570,7 @@ function viewDash() {
     <option value="today" ${dash.period === 'today' ? 'selected' : ''}>Today</option>
     <option value="week" ${dash.period === 'week' ? 'selected' : ''}>Last 7 days</option>
     <option value="all" ${dash.period === 'all' ? 'selected' : ''}>All time</option></select>
-  <div id="dd"><p class="muted">Loading…</p></div>`;
+  ${upgradeCard()}<div id="dd"><p class="muted">Loading…</p></div>`;
   drawDash();
 }
 async function drawDash() {
@@ -590,6 +597,7 @@ async function drawDash() {
   dd.innerHTML = `<div class="chips" style="margin-top:12px"><div class="chip">Total: <b>${leads.length}</b></div><div class="chip">Unassigned: <b>${unassigned}</b></div>
     ${Object.entries(STATUS).map(([k, v]) => `<div class="chip">${v}: <b>${counts[k] || 0}</b></div>`).join('')}</div>
     <div class="tablewrap"><table><tr><th>Caller</th><th>Calls</th><th>WhatsApp</th><th>Interested</th><th>Converted</th><th>Not picked</th></tr>${rows || '<tr><td colspan="6" class="empty">Is period me koi activity nahi.</td></tr>'}</table></div>`;
+  cloudCallsHtml().then(h => { const d2 = $('#dd'); if (d2 && h) d2.insertAdjacentHTML('beforeend', h); }).catch(() => {});
 }
 
 /* ================= IMPORT ================= */
@@ -719,7 +727,7 @@ async function saveProfile(id) {
 /* ================= SETTINGS ================= */
 function viewSettings() {
   const c = cfg();
-  sd = { name: org.name, cc: CC(), one: c.one || 'Lead', many: c.many || 'Leads', fields: JSON.parse(JSON.stringify(c.fields || [])) };
+  sd = { name: org.name, cc: CC(), one: c.one || 'Lead', many: c.many || 'Leads', fields: JSON.parse(JSON.stringify(c.fields || [])), auto: !!c.auto_assign };
   $('#main').innerHTML = `<h2>Company settings</h2>
   <div class="card"><label>Company ka naam</label><input id="s-name" value="${esc(sd.name)}">
   <label>Country code (phone ke aage)</label><input id="s-cc" value="${esc(sd.cc)}" inputmode="numeric">
@@ -731,8 +739,13 @@ function viewSettings() {
   ${org.plan_id === 'starter' && org.status !== 'trial' && !me.is_super
     ? `<div class="note">Custom fields Growth plan se milte hain. <a style="text-decoration:underline;cursor:pointer" onclick="go('billing')">Plan upgrade karein</a></div>`
     : `<div id="fl"></div><div class="btns"><button class="btn ghost" onclick="addField()">+ Field jodein</button></div>`}</div>
-  <div class="btns"><button class="btn call" onclick="saveSettings()">Save settings</button></div>`;
-  drawFields();
+  <div class="card"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="s-auto" ${sd.auto ? 'checked' : ''} style="width:auto"> <b>Nayi leads apne aap callers me baantein</b></label>
+  <div class="muted">Webhook se aayi nayi lead us caller ko milegi jiske paas sabse kam open leads hain. Band rakhne par lead "Unassigned" rahegi.</div></div>
+  <div class="btns"><button class="btn call" onclick="saveSettings()">Save settings</button></div>
+  <div class="card"><b>Saved files (PDF / photo)</b><div class="muted">Brochure, price list ya form ek baar upload karein; callers inhe WhatsApp par link ke roop me bhej sakte hain.</div>
+  <div class="btns"><button class="btn ghost" onclick="openFiles(null)">Files manage karein</button></div></div>
+  <div id="srcbox"></div>`;
+  drawFields(); loadSources();
 }
 function drawFields() {
   if (!$('#fl')) return;
@@ -753,7 +766,7 @@ async function saveSettings() {
     used.add(key);
     fields.push({ key, label, type: x.type || 'text' });
   });
-  const settings = { ...cfg(), cc: ($('#s-cc').value.replace(/\D/g, '') || '91'), one: $('#s-one').value.trim() || 'Lead', many: $('#s-many').value.trim() || 'Leads', fields };
+  const settings = { ...cfg(), cc: ($('#s-cc').value.replace(/\D/g, '') || '91'), one: $('#s-one').value.trim() || 'Lead', many: $('#s-many').value.trim() || 'Leads', fields, auto_assign: $('#s-auto').checked };
   const { error } = await db.rpc('update_org_settings', { p_name: $('#s-name').value.trim(), p_settings: settings });
   if (error) return toast(error.message, true);
   await loadOrg(); toast('Saved'); render();
@@ -812,10 +825,11 @@ async function viewPlatform() {
   const [o, p, tu, tp, wb] = await Promise.all([db.rpc('super_overview'), db.from('payments').select('*').order('created_at', { ascending: false }).limit(200),
     waReady ? db.from('wallet_topups').select('*').order('created_at', { ascending: false }).limit(100) : none,
     waReady ? db.from('wa_templates').select('*').order('created_at', { ascending: false }) : none,
-    waReady ? db.from('organizations').select('id,wallet_balance') : none]);
+    waReady ? db.from('organizations').select(callingReady() ? 'id,wallet_balance,calling_mode,ai_voice_enabled,per_minute_rate' : 'id,wallet_balance') : none]);
   if (o.error) return toast(o.error.message, true);
   plat.orgs = o.data || []; plat.pays = p.data || []; plat.tops = tu.data || []; plat.tpls = tp.data || [];
   plat.wb = Object.fromEntries((wb.data || []).map(x => [x.id, x.wallet_balance]));
+  plat.cm = Object.fromEntries((wb.data || []).map(x => [x.id, x]));
   const on = id => (plat.orgs.find(x => x.id === id) || {}).name || id.slice(0, 6);
   const pend = plat.pays.filter(x => x.status === 'pending');
   const st = o => { const d = o.status === 'trial' ? daysTo(o.trial_ends) : (o.paid_until ? daysTo(o.paid_until) : -1); return { d, ok: o.status !== 'suspended' && d >= 0 }; };
@@ -828,10 +842,10 @@ async function viewPlatform() {
     <div class="muted">${esc(x.plan_id)} × ${x.months} mahina · UTR: <b>${esc(x.reference)}</b> · ${new Date(x.created_at).toLocaleString('en-IN')}</div>
     <div class="btns"><button class="btn call" onclick="decide('${x.id}',true)">Approve</button><button class="btn danger" onclick="decide('${x.id}',false)">Reject</button></div></div>`).join('') || '<p class="muted">Koi pending payment nahi.</p>'}
   <h3>Companies</h3>
-  <div class="tablewrap"><table><tr><th>Company</th><th>Plan</th><th>Status</th><th>Users</th><th>Leads</th>${waReady ? '<th>Wallet</th>' : ''}<th></th></tr>
+  <div class="tablewrap"><table><tr><th>Company</th><th>Plan</th><th>Status</th><th>Users</th><th>Leads</th>${callingReady() ? '<th>Calling</th>' : ''}${waReady ? '<th>Wallet</th>' : ''}<th></th></tr>
   ${plat.orgs.map(o => { const s = st(o); return `<tr><td><b>${esc(o.name)}</b><div class="muted">${esc(o.admin_email || '')}</div></td><td>${esc(o.plan_id)}</td>
     <td><span class="badge ${s.ok ? 'b-ok' : 'b-bad'}">${esc(o.status)}</span><div class="muted">${o.status === 'trial' ? 'till ' + o.trial_ends : (o.paid_until ? 'till ' + o.paid_until : '')}</div></td>
-    <td>${o.users}</td><td>${Number(o.leads).toLocaleString('en-IN')}</td>${waReady ? `<td>${money(plat.wb[o.id])}<div><button class="icon" onclick="adjustWallet('${o.id}')">±</button></div></td>` : ''}<td><button class="icon" onclick="editOrg('${o.id}')">Edit</button></td></tr>`; }).join('')}</table></div>
+    <td>${o.users}</td><td>${Number(o.leads).toLocaleString('en-IN')}</td>${callingReady() ? callCell(o.id) : ''}${waReady ? `<td>${money(plat.wb[o.id])}<div><button class="icon" onclick="adjustWallet('${o.id}')">±</button></div></td>` : ''}<td><button class="icon" onclick="editOrg('${o.id}')">Edit</button></td></tr>`; }).join('')}</table></div>
   ${platWaHtml(on)}
   <h3>Aapke payment details</h3>
   <div class="card"><label>UPI ID</label><input id="ps-upi" value="${esc(platform.upi_id)}">
@@ -854,6 +868,7 @@ function editOrg(id) {
   <div class="grid2"><div><label>Trial ends</label><input type="date" id="eo-t" value="${o.trial_ends || ''}"></div><div><label>Paid until</label><input type="date" id="eo-d" value="${o.paid_until || ''}"></div></div>
   <label>Extra users</label><input type="number" min="0" id="eo-x" value="${o.extra_users || 0}">
   <label style="display:flex;align-items:center;margin:4px 0 8px"><input type="checkbox" id="eo-l" ${o.launch_offer ? 'checked' : ''}>Launch offer (pehle 50 customers: special price + free setup)</label>
+  ${callingReady() && plat.cm && plat.cm[id] ? callEditHtml(plat.cm[id]) : ''}
   <div class="btns"><button class="btn call" onclick="saveOrg('${id}')">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
 }
 async function saveOrg(id) {
@@ -861,6 +876,10 @@ async function saveOrg(id) {
   if (!body.trial_ends) delete body.trial_ends;
   const { error } = await db.from('organizations').update(body).eq('id', id);
   if (error) return toast(error.message, true);
+  if ($('#eo-cm')) {
+    const r = await db.rpc('set_calling', { p_org: id, p_mode: $('#eo-cm').value, p_ai: $('#eo-ai').checked, p_rate: Number($('#eo-rate').value) });
+    if (r.error) return toast(r.error.message, true);
+  }
   closeModal(); toast('Saved');
   if (id === org.id) await loadOrg();
   viewPlatform();
@@ -1115,6 +1134,221 @@ async function saveWaPrices() {
   const { error } = await db.from('platform_settings').upsert(rows, { onConflict: 'key' });
   if (error) return toast(error.message, true);
   rows.forEach(r => platform[r.key] = r.value); toast('Saved');
+}
+
+/* ================= HYBRID CALLING: SIM / HYBRID / CLOUD + AI VOICE ================= */
+// SIM (default): purane jaisa hi, koi wallet/AI option nahi dikhta.
+// HYBRID: SIM call + Cloud call dono buttons. CLOUD: sirf Cloud call. Wallet bar tab dikhta hai jab Cloud ya AI Voice chalu ho.
+const callingReady = () => !!org && 'calling_mode' in org;
+const callMode = () => (callingReady() && org.calling_mode) || 'SIM';
+const cloudOn = () => callMode() !== 'SIM';
+const aiOn = () => callingReady() && !!org.ai_voice_enabled;
+const callRate = () => Number(org.per_minute_rate || 6);
+
+function callBar() {
+  if (!callingReady() || !(cloudOn() || aiOn())) return '<div id="callbar"></div>';
+  const bal = Number(org.wallet_balance || 0), low = bal < callRate();
+  return `<div id="callbar" class="banner" style="background:${low ? '#fde8e8' : '#e8f5ee'};display:flex;justify-content:space-between;align-items:center;gap:8px">
+    <span>Wallet: <b>${money(bal)}</b> · ₹${callRate()}/min${aiOn() ? ' · AI Voice ON' : ''}${low ? ' · <b>Balance kam hai, calls band</b>' : ''}</span>
+    ${me.role === 'admin' ? `<a style="cursor:pointer;text-decoration:underline" onclick="${waReady ? "waTab='wallet';go('wa')" : "go('billing')"}">Recharge</a>` : ''}</div>`;
+}
+function callBtns(l) {
+  const sim = `<a class="btn call" href="tel:+${CC()}${l.phone}" onclick="afterCall('${l.id}')">${callMode() === 'HYBRID' ? 'Call (SIM)' : 'Call'}</a>`;
+  const cloud = `<button class="btn call" onclick="cloudCall('${l.id}')">Cloud call</button>`;
+  const m = callMode();
+  return m === 'SIM' ? sim : m === 'HYBRID' ? sim + cloud : cloud;
+}
+function upgradeCard() {
+  if (!callingReady() || me.role !== 'admin' || cloudOn() || aiOn()) return '';
+  return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div><b>🔒 Cloud calling + AI Voice</b>
+    <div class="muted">Call recording, bina SIM ke calling aur AI voice agent.</div></div><button class="btn ghost" onclick="upgradeCalling()">Upgrade</button></div>`;
+}
+function upgradeCalling() {
+  const wa = String(platform.whatsapp || '').replace(/\D/g, '');
+  modal(`<h3>Cloud calling + AI Voice</h3>
+  <p class="muted">Ye feature abhi aapke plan me band hai. Chalu karne ke liye hume batayein, hum aapki company ke liye ise on kar denge. Calls ka kharcha prepaid wallet se kata jata hai (per-minute rate).</p>
+  <div class="btns">${wa ? `<a class="btn wa" target="_blank" href="https://wa.me/${wa}?text=${encodeURIComponent('Cloud calling / AI Voice chalu karna hai. Company: ' + org.name)}">WhatsApp par baat karein</a>` : ''}
+  <button class="btn ghost" onclick="closeModal()">Baad me</button></div>`);
+}
+async function cloudCall(id) {
+  if (!guard()) return;
+  let ph = ''; try { ph = localStorage.getItem('agent_phone') || ''; } catch (e) {}
+  if (!ph) {
+    ph = (prompt('Apna mobile number daalein (10 digit). Cloud call me pehle isi number par ring aayegi:') || '').replace(/\D/g, '').slice(-10);
+    if (ph.length !== 10) return toast('10 digit ka number chahiye', true);
+    try { localStorage.setItem('agent_phone', ph); } catch (e) {}
+  }
+  toast('Call laga rahe hain…');
+  const r = await callFn('call-start', { lead_id: id, kind: 'cloud', agent_phone: ph });
+  if (r.error) {
+    const m = /not found|deploy/i.test(r.error) && /WhatsApp/.test(r.error) ? 'Cloud call server function abhi deploy nahi hui. Admin se sampark karein.' : r.error;
+    return toast(m, true);
+  }
+  toast('Pehle aapke phone par ring aayegi, phir customer se judegi');
+  setTimeout(() => { loadOrg().then(() => { const w = $('#callbar'); if (w) w.outerHTML = callBar(); }).catch(() => {}); openLog(id); }, 1500);
+}
+// ---- Super admin ----
+function callCell(id) {
+  const c = (plat.cm && plat.cm[id]) || {};
+  const m = c.calling_mode || 'SIM';
+  return `<td><span class="badge ${m === 'SIM' ? 's-new' : 's-interested'}">${m}</span>${c.ai_voice_enabled ? '<div class="muted">AI Voice ON</div>' : ''}<div class="muted">₹${Number(c.per_minute_rate || 6)}/min</div></td>`;
+}
+function callEditHtml(c) {
+  return `<div class="card" style="margin:8px 0"><b>Calling</b>
+  <label>Calling mode</label><select id="eo-cm">${['SIM', 'HYBRID', 'CLOUD'].map(m => `<option ${m === (c.calling_mode || 'SIM') ? 'selected' : ''}>${m}</option>`).join('')}</select>
+  <label style="display:flex;align-items:center;margin:4px 0"><input type="checkbox" id="eo-ai" ${c.ai_voice_enabled ? 'checked' : ''}>AI Voice chalu</label>
+  <label>Per-minute rate (₹)</label><input type="number" min="0" step="0.5" id="eo-rate" value="${Number(c.per_minute_rate || 6)}">
+  <div class="muted">SIM = sirf phone se call (default). HYBRID = SIM + Cloud. CLOUD = sirf Cloud. Cloud/AI calls wallet se kat'ti hain.</div></div>`;
+}
+// ---- Cloud call history (admin dashboard) ----
+async function cloudCallsHtml() {
+  if (!callingReady() || !cloudOn()) return '';
+  const { data, error } = await db.from('cloud_calls').select('*').order('created_at', { ascending: false }).limit(15);
+  if (error || !data) return '';
+  const nm = id => { const l = leads.find(x => x.id === id); return l ? (l.name || l.phone) : '—'; };
+  return `<h3>Cloud calls</h3>` + (data.map(c => `<div class="card"><div class="row"><b>${esc(nm(c.lead_id))}</b><span class="badge ${c.status === 'completed' ? 's-interested' : 's-new'}">${esc(c.status)}</span></div>
+    <div class="muted">${new Date(c.created_at).toLocaleString('en-IN')} · ${c.billed ? c.minutes + ' min · ' + money(c.charged) : 'chal rahi hai…'}${Number(c.cost) > Number(c.charged) ? ' · balance kam tha' : ''}</div></div>`).join('') || '<p class="muted">Abhi koi cloud call nahi.</p>');
+}
+
+/* ================= FILES LIBRARY (PDF link WhatsApp par) ================= */
+const FILE_BASE = SUPABASE_URL + '/storage/v1/object/public/org-files/';
+const fileUrl = f => FILE_BASE + f.path.split('/').map(encodeURIComponent).join('/');
+const kb = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+let fileLead = null, fileList = [];
+async function openFiles(leadId) {
+  fileLead = leadId;
+  const { data, error } = await db.from('shared_files').select('*').order('created_at', { ascending: false });
+  if (error) return toast(/does not exist|schema cache|relation/i.test(error.message) ? 'Files feature ka SQL (files.sql) abhi chala nahi hai.' : error.message, true);
+  fileList = data || [];
+  drawFiles();
+}
+function drawFiles() {
+  const l = fileLead ? leads.find(x => x.id === fileLead) : null, admin = me.role === 'admin';
+  modal(`<h3>${l ? 'File bhejein: ' + esc(l.name || l.phone) : 'Saved files'}</h3>
+  ${fileList.map(f => `<div class="card" style="margin:6px 0"><div class="row"><b>${esc(f.name)}</b><span class="muted">${kb(f.size)}</span></div>
+    <div class="btns">${l ? `<button class="btn wa" onclick="sendFile('${f.id}')">WhatsApp par bhejein</button>` : ''}
+    <a class="btn ghost" target="_blank" rel="noopener" href="${esc(fileUrl(f))}">Dekhein</a>
+    ${admin ? `<button class="btn ghost" onclick="delFile('${f.id}')">Delete</button>` : ''}</div></div>`).join('') || '<p class="muted">Abhi koi file nahi.' + (admin ? ' Neeche se upload karein.' : ' Admin se file upload karne ko kahein.') + '</p>'}
+  ${admin ? `<div class="card" style="margin-top:10px"><b>Nayi file upload karein</b><div class="muted">PDF, JPG ya PNG, 10 MB tak. Link jiske paas ho wo file khol sakta hai, isliye private documents na daalein.</div>
+    <input type="file" id="ff" accept="application/pdf,image/jpeg,image/png">
+    <input id="ff-name" placeholder="File ka naam (jaise Price list)"><div class="btns"><button class="btn call" onclick="uploadFile()">Upload</button></div></div>` : ''}
+  <div class="btns"><button class="btn ghost" onclick="closeModal()">Band karein</button></div>`);
+}
+async function uploadFile() {
+  if (!guard()) return;
+  const f = $('#ff').files[0]; if (!f) return toast('Pehle file chunein', true);
+  if (!['application/pdf', 'image/jpeg', 'image/png'].includes(f.type)) return toast('Sirf PDF, JPG ya PNG', true);
+  if (f.size > 10 * 1048576) return toast('File 10 MB se chhoti honi chahiye', true);
+  const name = ($('#ff-name').value.trim() || f.name.replace(/\.[^.]+$/, '')).slice(0, 120);
+  const ext = f.type === 'application/pdf' ? 'pdf' : f.type === 'image/png' ? 'png' : 'jpg';
+  const path = `${me.org_id}/${(crypto.randomUUID ? crypto.randomUUID() : Date.now() + '' + Math.random().toString(36).slice(2))}.${ext}`;
+  toast('Upload ho rahi hai…');
+  const up = await db.storage.from('org-files').upload(path, f, { contentType: f.type, upsert: false });
+  if (up.error) return toast(/bucket/i.test(up.error.message) ? 'Files feature ka SQL (files.sql) abhi chala nahi hai.' : up.error.message, true);
+  const { error } = await db.from('shared_files').insert({ name, path, size: f.size });
+  if (error) { await db.storage.from('org-files').remove([path]); return toast(error.message, true); }
+  toast('File save ho gayi'); openFiles(fileLead);
+}
+async function delFile(id) {
+  const f = fileList.find(x => x.id === id); if (!f || !confirm(`"${f.name}" delete karein? Pehle bheje gaye link bhi band ho jayenge.`)) return;
+  const { error } = await db.from('shared_files').delete().eq('id', id);
+  if (error) return toast(error.message, true);
+  await db.storage.from('org-files').remove([f.path]);
+  openFiles(fileLead);
+}
+async function sendFile(fid) {
+  if (!guard()) return;
+  const f = fileList.find(x => x.id === fid), l = leads.find(x => x.id === fileLead); if (!f || !l) return;
+  const msg = `Hi ${l.name || ''}, ye rahi ${f.name}:\n${fileUrl(f)}`.replace('Hi ,', 'Hi,');
+  window.open(`https://wa.me/${CC()}${l.phone}?text=${encodeURIComponent(msg)}`, '_blank');
+  const { error } = await db.from('call_logs').insert({ lead_id: l.id, user_id: me.id, org_id: me.org_id, type: 'whatsapp', outcome: 'File sent: ' + f.name });
+  if (error) toast(error.message, true); else toast('WhatsApp khul gaya, file ka link message me hai');
+  closeModal();
+}
+
+/* ================= LEAD SOURCES (webhook) ================= */
+const HOOK = t => `${SUPABASE_URL}/functions/v1/lead-in?t=${t}`;
+async function loadSources() {
+  const box = $('#srcbox'); if (!box || me.role !== 'admin') return;
+  const { data, error } = await db.from('lead_sources').select('*').order('created_at');
+  if (error) { box.innerHTML = ''; return; }
+  const rows = data || [];
+  box.innerHTML = `<div class="card"><b>Lead sources (automatic leads)</b>
+  <div class="muted">Facebook/Instagram Lead Ads, 99acres, MagicBricks, IndiaMART ya apni website ka form: har source ka ek alag link banayein. Lead aate hi list me aa jayegi.</div>
+  ${rows.map(r => `<div class="card" style="margin:8px 0"><div class="row"><b>${esc(r.name)}</b><span class="badge ${r.active ? 's-interested' : 's-new'}">${r.active ? 'On' : 'Off'}</span></div>
+    <div class="muted">${r.received} leads aayi${r.last_at ? ' · aakhri: ' + new Date(r.last_at).toLocaleString('en-IN') : ''}</div>
+    <input readonly value="${esc(HOOK(r.token))}" onclick="this.select()" style="font-size:12px">
+    <div class="btns"><button class="btn ghost" onclick="copyHook('${r.token}')">Link copy</button>
+    <button class="btn ghost" onclick="toggleSrc('${r.id}',${!r.active})">${r.active ? 'Band karein' : 'Chalu karein'}</button>
+    <button class="btn ghost" onclick="regenSrc('${r.id}')">Naya link</button>
+    <button class="btn ghost" onclick="delSrc('${r.id}')">Delete</button></div></div>`).join('') || '<p class="muted">Abhi koi source nahi.</p>'}
+  <div class="grid2"><input id="src-name" placeholder="Source ka naam (jaise Facebook Ads)"><button class="btn call" onclick="addSrc()">+ Source banayein</button></div>
+  <details style="margin-top:10px"><summary>Kaise jodein?</summary>
+  <div class="muted" style="line-height:1.6"><b>Facebook / Instagram Lead Ads:</b> Pabbly Connect, Zapier ya Make me trigger "Facebook Lead Ads - New Lead" lagayein, action "Webhook / HTTP POST" me upar wala link daalein, body me lead ke fields bhej dein.<br>
+  <b>99acres / MagicBricks / IndiaMART:</b> unke panel me "lead forwarding / CRM integration / webhook" ki setting me yahi link daalein.<br>
+  <b>Apni website ka form:</b> neeche ka HTML apne page par lagayein.</div>
+  <textarea readonly rows="8" style="width:100%;font-size:12px" onclick="this.select()">${esc(formSnippet(rows[0] ? rows[0].token : 'YOUR_TOKEN'))}</textarea></details></div>`;
+}
+function formSnippet(t) {
+  return `<form onsubmit="event.preventDefault();var f=this;fetch('${HOOK(t)}',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:f.name.value,phone:f.phone.value,city:f.city.value,message:f.message.value})}).then(function(r){alert(r.ok?'Thank you! We will call you soon.':'Please check your phone number.')})">
+  <input name="name" placeholder="Your name" required>
+  <input name="phone" placeholder="Mobile number" required>
+  <input name="city" placeholder="City">
+  <textarea name="message" placeholder="Message"></textarea>
+  <button>Send</button>
+</form>`;
+}
+async function addSrc() {
+  if (!guard()) return;
+  const n = $('#src-name').value.trim(); if (!n) return toast('Source ka naam likhein', true);
+  const { error } = await db.from('lead_sources').insert({ name: n });
+  if (error) return toast(error.message, true);
+  toast('Source ban gaya'); loadSources();
+}
+async function toggleSrc(id, on) { const { error } = await db.from('lead_sources').update({ active: on }).eq('id', id); if (error) return toast(error.message, true); loadSources(); }
+async function regenSrc(id) {
+  if (!confirm('Purana link kaam karna band kar dega. Naya link banayein?')) return;
+  const { error } = await db.rpc('regen_source_token', { p_id: id }); if (error) return toast(error.message, true);
+  toast('Naya link ban gaya. Purane jagah ye daalein.'); loadSources();
+}
+async function delSrc(id) {
+  if (!confirm('Is source ko delete karein? Iski purani leads rahengi.')) return;
+  const { error } = await db.from('lead_sources').delete().eq('id', id); if (error) return toast(error.message, true); loadSources();
+}
+function copyHook(t) { const u = HOOK(t); (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => toast('Link copy ho gaya'), () => prompt('Link copy karein:', u)); }
+
+/* ================= REMINDERS + NEW LEAD ALERTS ================= */
+let remTimer = null, seenIds = null;
+const myDue = () => leads.filter(l => (me.role !== 'admin' || l.assigned_to === me.id) && !CLOSED.includes(l.status) &&
+  (l.status === 'new' || (l.next_followup && l.next_followup <= today()))).length;
+function notify(msg) {
+  toast(msg);
+  try { if (window.Notification && Notification.permission === 'granted') new Notification(BRAND, { body: msg }); } catch (e) {}
+}
+async function askNotif() { try { await Notification.requestPermission(); } catch (e) {} render(); }
+function setTitle() { const n = me ? myDue() : 0; document.title = (n ? `(${n}) ` : '') + BRAND; }
+function stopReminders() { if (remTimer) clearInterval(remTimer); remTimer = null; seenIds = null; document.title = BRAND; }
+function startReminders() {
+  stopReminders();
+  seenIds = new Set(leads.map(l => l.id));
+  setTitle();
+  try {
+    const day = today(), n = myDue();
+    if (n > 0 && localStorage.getItem('rem_day') !== day) { localStorage.setItem('rem_day', day); notify(`Aaj ${n} ${LB().many.toLowerCase()} ko call/follow-up karna hai`); }
+  } catch (e) {}
+  remTimer = setInterval(async () => {
+    if (!me) return;
+    try {
+      await loadLeads();
+      if (callingReady() && callMode() !== 'SIM') { const bal = org.wallet_balance; await loadOrg().catch(() => {}); if (bal !== org.wallet_balance) { const w = $('#callbar'); if (w) w.outerHTML = callBar(); } }
+      const fresh = leads.filter(l => !seenIds.has(l.id) && (me.role !== 'admin' || l.assigned_to === me.id));
+      leads.forEach(l => seenIds.add(l.id));
+      if (fresh.length) notify(fresh.length === 1 ? `Nayi ${LB().one.toLowerCase()}: ${fresh[0].name || fresh[0].phone}` : `${fresh.length} nayi ${LB().many.toLowerCase()} aayi`);
+      setTitle();
+      const typing = document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+      if (!$('#modal') && !typing && ['today', 'leads', 'dash'].includes(view)) render();
+    } catch (e) {}
+  }, 60000);
 }
 
 /* ================= NICHE PRESETS + AD ATTRIBUTION ================= */
