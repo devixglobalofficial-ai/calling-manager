@@ -68,6 +68,10 @@ th{background:#f7f8fa;font-size:12px;color:var(--muted)}
 .plan .price{font-size:22px;font-weight:700;margin:4px 0}
 .plan ul{margin:6px 0 0;padding-left:18px;color:var(--muted);font-size:13px}
 .code{font-family:ui-monospace,Menlo,monospace;font-size:20px;letter-spacing:2px;background:#f0f3f7;padding:8px 12px;border-radius:8px;display:inline-block}
+.thread{max-height:42vh;overflow:auto;display:flex;flex-direction:column;padding:6px 0}
+.bub{max-width:84%;padding:7px 10px;border-radius:12px;margin:4px 0;font-size:14px;white-space:pre-wrap;word-break:break-word}
+.bub.in{background:#f0f3f7;margin-right:auto}.bub.out{background:#dcf5e3;margin-left:auto}
+.bub small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
 </style>
 </head>
 <body>
@@ -89,7 +93,7 @@ const OUT = [
   {label:'Converted',status:'converted',days:null}
 ];
 const DEFAULT_TPL = 'Namaste {name} ji, abhi aapse call par baat hui thi. Aage ki jaankari ke liye aap is number par message kar sakte hain. Dhanyavaad.';
-const ORG_COLS = 'id,name,plan_id,status,trial_ends,paid_until,extra_users,settings,created_at,launch_offer';
+const ORG_BASE = 'id,name,plan_id,status,trial_ends,paid_until,extra_users,settings,created_at';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -100,6 +104,7 @@ const chunks = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o
 const rupee = n => '₹' + Number(n || 0).toLocaleString('en-IN');
 
 let me = null, org = null, plans = [], platform = {}, profiles = [], leads = [], view = 'today';
+let waReady = false, waTpls = [];
 let f = {q:'', status:'', caller:'', limit:50};
 let dash = {period:'today'};
 let pending = null, authTab = 'login', sd = null;
@@ -169,12 +174,13 @@ async function showAuth(msg, tab) {
   const q = new URLSearchParams(location.search);
   const joinCode = q.get('join') || '';
   if (joinCode && !tab && !window.__authShown) authTab = 'signup';
+  if (!joinCode && !tab && !window.__authShown && acqGet().niche) authTab = 'signup';
   window.__authShown = true;
   let pl = plans;
   if (!pl.length) { const { data } = await db.from('plans').select('*').eq('active', true).order('sort'); pl = plans = data || []; }
   $('#app').innerHTML = `
   <div class="hero"><h1>${esc(BRAND)}</h1>
-  <p>Apni calling team ke leads, calls, WhatsApp aur follow-ups ek jagah manage karein. Kisi bhi business ke liye.</p></div>
+  <p>${esc(nicheHero())}</p></div>
   <div class="login">
     <div class="tabs2"><button class="${authTab === 'login' ? 'on' : ''}" onclick="showAuth('','login')">Login</button>
     <button class="${authTab === 'signup' ? 'on' : ''}" onclick="showAuth('','signup')">Naya account</button></div>
@@ -252,6 +258,7 @@ async function runSetup(mode, val, name) {
   const { error } = mode === 'create'
     ? await db.rpc('signup_org', { p_org: val, p_name: name })
     : await db.rpc('join_org', { p_code: val, p_name: name });
+  if (!error && mode === 'create') await applyNiche();
   return error ? error.message : null;
 }
 function showOnboard(user, msg) {
@@ -304,14 +311,20 @@ async function start(user) {
     platform = {}; (st.data || []).forEach(r => platform[r.key] = r.value);
     await loadProfiles();
     await loadLeads();
+    if (waReady) { const tp = await db.from('wa_templates').select('*').order('created_at', { ascending: false }); waTpls = tp.data || []; }
     view = me.role === 'admin' ? 'dash' : 'today';
     render();
   } catch (e) { showAuth('Error: ' + e.message, 'login'); }
 }
 async function loadOrg() {
-  const { data, error } = await db.from('organizations').select(ORG_COLS).eq('id', me.org_id).single();
-  if (error) throw error;
-  org = data;
+  // Naye SQL (zentro_plans / wa) na chale hon tab bhi app khule: columns ek ek karke kam karte hain
+  let last;
+  for (const cols of [ORG_BASE + ',launch_offer,wallet_balance', ORG_BASE + ',launch_offer', ORG_BASE]) {
+    const { data, error } = await db.from('organizations').select(cols).eq('id', me.org_id).single();
+    if (!error) { org = data; waReady = 'wallet_balance' in data; return; }
+    last = error;
+  }
+  throw last;
 }
 async function loadProfiles() {
   const { data } = await db.from('profiles').select('*').eq('org_id', me.org_id).order('name');
@@ -328,6 +341,7 @@ function tabsFor() {
   const t = me.role === 'admin'
     ? [['dash','Dashboard'],['leads',L.many],['import','Import'],['team','Team'],['settings','Settings'],['billing','Billing']]
     : [['today','Today'],['leads','All ' + L.many.toLowerCase()]];
+  if (waReady) t.splice(me.role === 'admin' ? 2 : t.length, 0, ['wa', 'WhatsApp']);
   if (me.is_super) t.push(['platform','Platform']);
   return t;
 }
@@ -345,7 +359,7 @@ function render() {
   <div><button class="icon" onclick="editTpl()">WhatsApp msg</button> <button class="icon" onclick="logout()">Logout</button></div></header>
   <nav>${tabs.map(([k, v]) => `<button class="${view === k ? 'on' : ''}" onclick="go('${k}')">${esc(v)}</button>`).join('')}</nav>
   ${banner()}<main id="main"></main>`;
-  ({ today: viewToday, leads: viewLeads, dash: viewDash, import: viewImport, team: viewTeam, settings: viewSettings, billing: viewBilling, platform: viewPlatform })[view]();
+  ({ today: viewToday, leads: viewLeads, dash: viewDash, import: viewImport, team: viewTeam, settings: viewSettings, billing: viewBilling, platform: viewPlatform, wa: viewWA })[view]();
 }
 function editTpl() {
   const t = prompt('WhatsApp message ({name} = naam):', getTpl());
@@ -372,6 +386,7 @@ function leadCard(l) {
     <button class="btn wa" onclick="sendWA('${l.id}')">WhatsApp</button>
     <button class="btn ghost" onclick="openLog('${l.id}')">Log</button>
     <button class="btn ghost" onclick="openHistory('${l.id}')">History</button>
+    ${waReady ? `<button class="btn ghost" onclick="openChat('${l.id}')">Chat</button>` : ''}
     <button class="btn ghost" onclick="editLead('${l.id}')">Edit</button>
   </div></div>`;
 }
@@ -713,7 +728,7 @@ function viewSettings() {
   <div class="grid2"><div><label>Ek (singular)</label><input id="s-one" value="${esc(sd.one)}" placeholder="Lead / Patient / Student"></div>
   <div><label>Zyada (plural)</label><input id="s-many" value="${esc(sd.many)}" placeholder="Leads / Patients / Students"></div></div></div>
   <div class="card"><b>Extra fields</b><div class="muted">Apne business ke hisaab se jo bhi details chahiye (jaise Budget, Course, Policy no.).</div>
-  ${org.plan_id === 'starter' && !me.is_super
+  ${org.plan_id === 'starter' && org.status !== 'trial' && !me.is_super
     ? `<div class="note">Custom fields Growth plan se milte hain. <a style="text-decoration:underline;cursor:pointer" onclick="go('billing')">Plan upgrade karein</a></div>`
     : `<div id="fl"></div><div class="btns"><button class="btn ghost" onclick="addField()">+ Field jodein</button></div>`}</div>
   <div class="btns"><button class="btn call" onclick="saveSettings()">Save settings</button></div>`;
@@ -793,9 +808,14 @@ let plat = { orgs: [], pays: [] };
 async function viewPlatform() {
   if (!me.is_super) return;
   $('#main').innerHTML = '<p class="muted">Loading…</p>';
-  const [o, p] = await Promise.all([db.rpc('super_overview'), db.from('payments').select('*').order('created_at', { ascending: false }).limit(200)]);
+  const none = Promise.resolve({ data: [] });
+  const [o, p, tu, tp, wb] = await Promise.all([db.rpc('super_overview'), db.from('payments').select('*').order('created_at', { ascending: false }).limit(200),
+    waReady ? db.from('wallet_topups').select('*').order('created_at', { ascending: false }).limit(100) : none,
+    waReady ? db.from('wa_templates').select('*').order('created_at', { ascending: false }) : none,
+    waReady ? db.from('organizations').select('id,wallet_balance') : none]);
   if (o.error) return toast(o.error.message, true);
-  plat.orgs = o.data || []; plat.pays = p.data || [];
+  plat.orgs = o.data || []; plat.pays = p.data || []; plat.tops = tu.data || []; plat.tpls = tp.data || [];
+  plat.wb = Object.fromEntries((wb.data || []).map(x => [x.id, x.wallet_balance]));
   const on = id => (plat.orgs.find(x => x.id === id) || {}).name || id.slice(0, 6);
   const pend = plat.pays.filter(x => x.status === 'pending');
   const st = o => { const d = o.status === 'trial' ? daysTo(o.trial_ends) : (o.paid_until ? daysTo(o.paid_until) : -1); return { d, ok: o.status !== 'suspended' && d >= 0 }; };
@@ -808,10 +828,11 @@ async function viewPlatform() {
     <div class="muted">${esc(x.plan_id)} × ${x.months} mahina · UTR: <b>${esc(x.reference)}</b> · ${new Date(x.created_at).toLocaleString('en-IN')}</div>
     <div class="btns"><button class="btn call" onclick="decide('${x.id}',true)">Approve</button><button class="btn danger" onclick="decide('${x.id}',false)">Reject</button></div></div>`).join('') || '<p class="muted">Koi pending payment nahi.</p>'}
   <h3>Companies</h3>
-  <div class="tablewrap"><table><tr><th>Company</th><th>Plan</th><th>Status</th><th>Users</th><th>Leads</th><th></th></tr>
+  <div class="tablewrap"><table><tr><th>Company</th><th>Plan</th><th>Status</th><th>Users</th><th>Leads</th>${waReady ? '<th>Wallet</th>' : ''}<th></th></tr>
   ${plat.orgs.map(o => { const s = st(o); return `<tr><td><b>${esc(o.name)}</b><div class="muted">${esc(o.admin_email || '')}</div></td><td>${esc(o.plan_id)}</td>
     <td><span class="badge ${s.ok ? 'b-ok' : 'b-bad'}">${esc(o.status)}</span><div class="muted">${o.status === 'trial' ? 'till ' + o.trial_ends : (o.paid_until ? 'till ' + o.paid_until : '')}</div></td>
-    <td>${o.users}</td><td>${Number(o.leads).toLocaleString('en-IN')}</td><td><button class="icon" onclick="editOrg('${o.id}')">Edit</button></td></tr>`; }).join('')}</table></div>
+    <td>${o.users}</td><td>${Number(o.leads).toLocaleString('en-IN')}</td>${waReady ? `<td>${money(plat.wb[o.id])}<div><button class="icon" onclick="adjustWallet('${o.id}')">±</button></div></td>` : ''}<td><button class="icon" onclick="editOrg('${o.id}')">Edit</button></td></tr>`; }).join('')}</table></div>
+  ${platWaHtml(on)}
   <h3>Aapke payment details</h3>
   <div class="card"><label>UPI ID</label><input id="ps-upi" value="${esc(platform.upi_id)}">
   <label>Payee name</label><input id="ps-pn" value="${esc(platform.payee_name)}">
@@ -850,6 +871,294 @@ async function savePlatform() {
   if (error) return toast(error.message, true);
   rows.forEach(r => platform[r.key] = r.value); toast('Saved');
 }
+
+/* ================= WHATSAPP API + WALLET ================= */
+let waTab = 'inbox', camp = { tpl: '', status: '', caller: '', n: '' };
+const money = n => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const waTemplates = () => (waTpls || []).filter(t => t.active && (!t.org_id || t.org_id === me.org_id));
+const tplPrice = t => t.price != null ? Number(t.price) : Number(t.category === 'utility' ? (platform.wa_price_utility || 0.15) : (platform.wa_price_marketing || 0.85));
+const tplLabel = t => `${t.name} (${t.category}, ${money(tplPrice(t))})`;
+function tplPreview(t, l) {
+  const vals = (t.var_map || []).map(k => String(k === 'name' ? l.name : k === 'city' ? l.city : k === 'phone' ? l.phone : (l.custom || {})[k] || '').trim() || '-');
+  return String(t.body || '').replace(/\{\{(\d+)\}\}/g, (_, n) => vals[Number(n) - 1] ?? '');
+}
+async function callFn(name, body) {
+  const { data, error } = await db.functions.invoke(name, { body });
+  if (error) {
+    let m = error.message || 'Error';
+    try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch (e) {}
+    if (/Failed to send a request|not found|FunctionsFetchError/i.test(m)) m = 'WhatsApp server function abhi deploy nahi hui. Admin se sampark karein.';
+    return { error: m };
+  }
+  if (data && data.error) return { error: data.error };
+  return { data };
+}
+function viewWA() {
+  const tabs = me.role === 'admin' ? [['inbox', 'Inbox'], ['campaign', 'Campaign'], ['wallet', 'Wallet']] : [['inbox', 'Inbox']];
+  if (!tabs.find(t => t[0] === waTab)) waTab = 'inbox';
+  $('#main').innerHTML = `<div class="tabs2">${tabs.map(([k, v]) => `<button class="${waTab === k ? 'on' : ''}" onclick="waTab='${k}';viewWA()">${v}</button>`).join('')}</div>
+  ${me.role === 'admin' && waTab !== 'wallet' ? `<div class="muted" style="margin-bottom:8px">Wallet balance: <b>${money(org.wallet_balance)}</b></div>` : ''}<div id="wab"></div>`;
+  ({ inbox: waInbox, campaign: waCampaign, wallet: waWallet })[waTab]();
+}
+
+/* ---------- inbox + chat ---------- */
+async function waInbox() {
+  const box = $('#wab'); box.innerHTML = '<p class="muted">Loading…</p>';
+  const { data, error } = await db.from('wa_messages').select('lead_id,direction,body,status,created_at,seen').not('lead_id', 'is', null).order('created_at', { ascending: false }).limit(600);
+  if (error) { box.textContent = error.message; return; }
+  const g = new Map();
+  (data || []).forEach(m => {
+    const x = g.get(m.lead_id) || { last: m, unread: 0 };
+    if (m.direction === 'in' && !m.seen) x.unread++;
+    g.set(m.lead_id, x);
+  });
+  const rows = [...g.entries()].filter(([id]) => leads.find(l => l.id === id));
+  box.innerHTML = rows.length ? rows.map(([id, x]) => {
+    const l = leads.find(y => y.id === id);
+    return `<div class="card" onclick="openChat('${id}')" style="cursor:pointer"><div class="row"><b>${esc(l.name || l.phone)}</b>${x.unread ? `<span class="count">${x.unread} new</span>` : `<span class="muted">${new Date(x.last.created_at).toLocaleDateString('en-IN')}</span>`}</div>
+    <div class="muted">${x.last.direction === 'in' ? '' : 'You: '}${esc((x.last.body || '').slice(0, 90))}</div></div>`;
+  }).join('') : '<p class="empty">Abhi koi WhatsApp conversation nahi. Kisi contact ke card par "Chat" dabakar template bhejein, ya Campaign chalayein. Customer ke reply yahan dikhenge.</p>';
+}
+const tickOf = m => m.status === 'failed' ? '✕ failed' + (m.error ? ': ' + m.error : '') : m.status === 'read' ? '✓✓ read' : m.status === 'delivered' ? '✓✓ delivered' : m.status === 'sent' ? '✓ sent' : m.status === 'queued' ? 'sending…' : '';
+async function openChat(id) {
+  const l = leads.find(x => x.id === id); if (!l) return;
+  modal('<p class="muted">Loading…</p>');
+  const { data, error } = await db.from('wa_messages').select('*').eq('lead_id', id).order('created_at', { ascending: true }).limit(200);
+  if (error) { closeModal(); return toast(error.message, true); }
+  const msgs = data || [];
+  const lastIn = [...msgs].reverse().find(m => m.direction === 'in');
+  const open = !!lastIn && (Date.now() - new Date(lastIn.created_at).getTime()) < 24 * 36e5;
+  if (msgs.some(m => m.direction === 'in' && !m.seen)) db.from('wa_messages').update({ seen: true }).eq('lead_id', id).eq('direction', 'in').eq('seen', false).then(() => {});
+  const T = waTemplates();
+  modal(`<h3 style="margin-top:0">${esc(l.name || l.phone)} <span class="muted">${esc(l.phone)}</span></h3>
+  <div class="thread" id="thr">${msgs.map(m => `<div class="bub ${m.direction}">${esc(m.body || (m.kind === 'template' ? '(template)' : ''))}<small>${new Date(m.created_at).toLocaleString('en-IN')}${m.direction === 'out' ? ' · ' + esc(tickOf(m)) : ''}</small></div>`).join('') || '<p class="muted">Abhi koi message nahi.</p>'}</div>
+  ${l.wa_optout ? '<div class="note">Is customer ne STOP bheja hai. Ab isko WhatsApp API se message nahi bheja ja sakta.</div>' : `
+    ${open ? `<label>Reply (24 ghante ke andar, free)</label><textarea id="cx" rows="2" maxlength="1000"></textarea>
+      <div class="btns"><button class="btn wa" onclick="sendReply('${id}')">Reply bhejein</button></div>` : '<div class="muted">Customer ka last reply 24 ghante se purana hai (ya aya nahi), isliye sirf approved template bhej sakte hain.</div>'}
+    ${T.length ? `<label style="margin-top:10px;display:block">Template bhejein</label><select id="ct" onchange="chatTplPrev('${id}')">${T.map(t => `<option value="${t.id}">${esc(tplLabel(t))}</option>`).join('')}</select>
+      <div class="note" id="ctp"></div><div class="btns"><button class="btn call" onclick="sendTpl('${id}')">Template bhejein</button></div>` : '<div class="muted">Koi approved template nahi hai.</div>'}`}
+  <div class="btns"><button class="btn ghost" onclick="closeModal()">Close</button></div>`);
+  const th = $('#thr'); if (th) th.scrollTop = th.scrollHeight;
+  if ($('#ct')) chatTplPrev(id);
+}
+function chatTplPrev(id) {
+  const t = waTemplates().find(x => x.id === $('#ct').value), l = leads.find(x => x.id === id);
+  $('#ctp').textContent = t ? tplPreview(t, l) : '';
+}
+async function afterSend(r, id) {
+  if (r.error) return toast(r.error, true);
+  if (r.data && typeof r.data.balance === 'number') org.wallet_balance = r.data.balance;
+  toast(r.data.failed ? `${r.data.failed} fail hua: ${(r.data.errors || [])[0] || ''}` : 'Bhej diya', !!r.data.failed);
+  if (id) openChat(id);
+}
+async function sendReply(id) {
+  if (!guard()) return;
+  const text = $('#cx').value.trim(); if (!text) return;
+  afterSend(await callFn('wa-send', { lead_ids: [id], text }), id);
+}
+async function sendTpl(id) {
+  if (!guard()) return;
+  const t = waTemplates().find(x => x.id === $('#ct').value); if (!t) return;
+  if (!confirm(`Template "${t.name}" bhejein? Wallet se ${money(tplPrice(t))} katega.`)) return;
+  afterSend(await callFn('wa-send', { lead_ids: [id], template_id: t.id }), id);
+}
+
+/* ---------- bulk campaign ---------- */
+function waCampaign() {
+  const T = waTemplates(), box = $('#wab');
+  if (!T.length) { box.innerHTML = '<div class="card muted">Abhi koi approved template nahi hai. Platform owner se template jodne ko kahein.</div>'; return; }
+  if (!camp.tpl || !T.find(t => t.id === camp.tpl)) camp.tpl = T[0].id;
+  box.innerHTML = `<div class="card"><label>Template</label><select onchange="camp.tpl=this.value;campPreview()">${T.map(t => `<option value="${t.id}" ${t.id === camp.tpl ? 'selected' : ''}>${esc(tplLabel(t))}</option>`).join('')}</select>
+  <div class="note" id="cprev"></div>
+  <div class="grid2"><div><label>Status</label><select onchange="camp.status=this.value;campPreview()"><option value="">Sabhi</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${camp.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+  <div><label>Caller</label><select onchange="camp.caller=this.value;campPreview()"><option value="">Sabhi</option><option value="none" ${camp.caller === 'none' ? 'selected' : ''}>Unassigned</option>${callerOpts(camp.caller)}</select></div></div>
+  <label>Maximum kitne contacts (khali = sabhi)</label><input type="number" min="1" value="${esc(camp.n)}" oninput="camp.n=this.value;campPreview()">
+  <div id="csum"></div><div class="btns"><button class="btn wa" onclick="runCampaign()">Campaign bhejein</button></div><div id="cprog"></div></div>
+  <p class="muted">Sirf approved template bhejein. Jo contact STOP bhej chuke hain unhe automatically chhod diya jata hai. Fail hue messages ka paisa wapas wallet me aa jata hai.</p>`;
+  campPreview();
+}
+function campAudience() {
+  let L = leads.filter(l => (!camp.status || l.status === camp.status) && (!camp.caller || (camp.caller === 'none' ? !l.assigned_to : l.assigned_to === camp.caller)));
+  const opt = L.filter(l => l.wa_optout).length;
+  L = L.filter(l => !l.wa_optout);
+  const n = parseInt(camp.n, 10); if (n > 0) L = L.slice(0, n);
+  return { L, opt };
+}
+function campPreview() {
+  const t = waTemplates().find(x => x.id === camp.tpl); if (!t || !$('#cprev')) return;
+  const { L, opt } = campAudience();
+  $('#cprev').textContent = L[0] ? tplPreview(t, L[0]) : String(t.body);
+  const cost = Math.round(L.length * tplPrice(t) * 100) / 100, bal = Number(org.wallet_balance || 0), short = cost - bal;
+  $('#csum').innerHTML = `<div style="margin:8px 0"><b>${L.length}</b> contacts${opt ? ` <span class="muted">(${opt} opted-out chhode)</span>` : ''} · Kharch: <b>${money(cost)}</b> · Balance: ${money(bal)}</div>
+  ${short > 0.001 ? `<div class="due">Wallet me ${money(short)} kam hai. <a style="text-decoration:underline;cursor:pointer" onclick="waTab='wallet';viewWA()">Recharge karein</a></div>` : ''}`;
+}
+async function runCampaign() {
+  if (!guard()) return;
+  const t = waTemplates().find(x => x.id === camp.tpl); if (!t) return;
+  const { L } = campAudience();
+  if (!L.length) return toast('Is filter me koi contact nahi', true);
+  const cost = L.length * tplPrice(t);
+  if (cost > Number(org.wallet_balance || 0)) return toast('Wallet balance kam hai. Pehle recharge karein.', true);
+  if (!confirm(`${L.length} contacts ko "${t.name}" bhejein? Wallet se lagbhag ${money(cost)} katega.`)) return;
+  const prog = $('#cprog'); let sent = 0, failed = 0, skipped = 0, errs = [];
+  for (const [i, part] of chunks(L.map(x => x.id), 200).entries()) {
+    prog.innerHTML = `<p class="muted">Bhej rahe hain… ${Math.min(i * 200, L.length)} / ${L.length}</p>`;
+    const r = await callFn('wa-send', { lead_ids: part, template_id: t.id });
+    if (r.error) { errs.push(r.error); break; }
+    sent += r.data.sent; failed += r.data.failed; skipped += r.data.skipped || 0; errs.push(...(r.data.errors || []));
+    if (typeof r.data.balance === 'number') org.wallet_balance = r.data.balance;
+  }
+  prog.innerHTML = `<div class="card"><b>Campaign khatam.</b><div>Bheje gaye: <b>${sent}</b> · Fail: <b>${failed}</b>${skipped ? ' · Chhode: ' + skipped : ''}</div>
+  ${errs.length ? `<div class="due">${esc([...new Set(errs)].slice(0, 3).join(' | '))}</div>` : ''}<div class="muted">Wallet balance: ${money(org.wallet_balance)}</div></div>`;
+  campPreview();
+}
+
+/* ---------- wallet ---------- */
+async function waWallet() {
+  const box = $('#wab'); box.innerHTML = '<p class="muted">Loading…</p>';
+  const [tx, tu] = await Promise.all([
+    db.from('wallet_txns').select('*').order('created_at', { ascending: false }).limit(50),
+    db.from('wallet_topups').select('*').order('created_at', { ascending: false }).limit(20)]);
+  const g = Number(platform.gst_percent || 18);
+  box.innerHTML = `<div class="card"><div class="muted">Wallet balance</div><div style="font-size:28px;font-weight:700">${money(org.wallet_balance)}</div>
+  <div class="muted">Rates: Marketing ${money(platform.wa_price_marketing || 0.85)} · Utility ${money(platform.wa_price_utility || 0.15)} per message · 24 ghante ke andar reply free · Fail message ka paisa wapas</div></div>
+  <div class="card"><b>Wallet recharge karein</b>
+  <div class="btns">${[500, 1000, 2000, 5000].map(a => `<button class="btn ghost" onclick="$('#wamt').value=${a};calcTopup()">${rupee(a)}</button>`).join('')}</div>
+  <label>Amount (wallet me jitna chahiye, kam se kam ₹200)</label><input id="wamt" type="number" min="200" max="200000" oninput="calcTopup()" value="1000">
+  <div id="wcalc" class="note"></div><div id="wupi"></div>
+  <label>Payment ke baad UTR / Transaction ID</label><input id="wref" placeholder="12 digit UTR">
+  <div class="btns"><button class="btn call" onclick="submitTopup()">Recharge request bhejein</button></div>
+  <div class="muted" style="margin-top:6px">Verify hote hi balance mil jayega. GST ${g}% extra lagta hai (wallet me poori amount jama hoti hai).</div></div>
+  <h3>Recharge requests</h3>${tu.data && tu.data.length ? `<div class="tablewrap"><table><tr><th>Date</th><th>Amount</th><th>Paid</th><th>UTR</th><th>Status</th></tr>${tu.data.map(r => `<tr><td>${new Date(r.created_at).toLocaleDateString('en-IN')}</td><td>${rupee(r.amount)}</td><td>${rupee(r.total)}</td><td>${esc(r.reference)}</td><td><span class="badge ${r.status === 'approved' ? 'b-ok' : r.status === 'rejected' ? 'b-bad' : 'b-warn'}">${r.status}</span>${r.note ? `<div class="muted">${esc(r.note)}</div>` : ''}</td></tr>`).join('')}</table></div>` : '<p class="muted">Koi request nahi.</p>'}
+  <h3>Wallet history</h3>${tx.data && tx.data.length ? `<div class="tablewrap"><table><tr><th>Date</th><th>Details</th><th>Amount</th><th>Balance</th></tr>${tx.data.map(r => `<tr><td>${new Date(r.created_at).toLocaleDateString('en-IN')}</td><td>${esc(r.note || r.kind)}</td><td style="color:${r.amount < 0 ? 'var(--red)' : '#136c3b'}">${r.amount < 0 ? '-' : '+'}${money(Math.abs(r.amount))}</td><td>${money(r.balance_after)}</td></tr>`).join('')}</table></div>` : '<p class="muted">Abhi koi lena-dena nahi.</p>'}`;
+  calcTopup();
+}
+function calcTopup() {
+  const a = Math.round(Number($('#wamt').value) || 0), g = Number(platform.gst_percent || 18), gst = Math.round(a * g / 100), total = a + gst;
+  $('#wcalc').innerHTML = `Wallet me: <b>${rupee(a)}</b> · GST ${g}%: ${rupee(gst)} · Aapko pay karna hai: <b>${rupee(total)}</b>`;
+  const upi = platform.upi_id;
+  $('#wupi').innerHTML = upi
+    ? `<div class="note">UPI ID: <b>${esc(upi)}</b> (${esc(platform.payee_name || '')})${platform.whatsapp ? '<br>Help: WhatsApp ' + esc(platform.whatsapp) : ''}</div>
+       <a class="btn call" href="upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(platform.payee_name || BRAND)}&am=${total}&cu=INR&tn=${encodeURIComponent(BRAND + ' wallet')}">UPI app me pay karein</a>`
+    : '<div class="note">Payment details abhi set nahi hain. Support se sampark karein.</div>';
+}
+async function submitTopup() {
+  const amount = Math.round(Number($('#wamt').value) || 0), ref = $('#wref').value.trim();
+  if (amount < 200 || amount > 200000) return toast('Amount ₹200 se ₹2,00,000 ke beech rakhein', true);
+  if (ref.length < 6) return toast('UTR / Transaction ID likhein', true);
+  const { error } = await db.from('wallet_topups').insert({ amount, reference: ref, org_id: me.org_id });
+  if (error) return toast(error.message, true);
+  toast('Request bhej di. Verify hote hi balance milega.'); waWallet();
+}
+
+/* ---------- Platform: top-ups, templates, prices ---------- */
+function platWaHtml(on) {
+  if (!waReady) return '<div class="note">WhatsApp wallet ka SQL (wa.sql) abhi chala nahi hai.</div>';
+  const pend = (plat.tops || []).filter(x => x.status === 'pending');
+  return `<h3>Wallet recharge requests <span class="count">${pend.length}</span></h3>
+  ${pend.map(x => `<div class="card"><div class="row"><b>${esc(on(x.org_id))}</b><b>${rupee(x.total)}</b></div>
+    <div class="muted">Wallet credit: ${rupee(x.amount)} (GST ${rupee(x.gst)}) · UTR: <b>${esc(x.reference)}</b> · ${new Date(x.created_at).toLocaleString('en-IN')}</div>
+    <div class="btns"><button class="btn call" onclick="decideTopup('${x.id}',true)">Approve</button><button class="btn danger" onclick="decideTopup('${x.id}',false)">Reject</button></div></div>`).join('') || '<p class="muted">Koi pending recharge nahi.</p>'}
+  <div class="row"><h3>WhatsApp templates</h3><button class="btn call" onclick="editTplModal('')">+ Template</button></div>
+  <p class="muted">Pehle Meta (WhatsApp Manager) me template approve karwayein, phir yahan bilkul wahi naam likhein.</p>
+  <div class="tablewrap"><table><tr><th>Name</th><th>Type</th><th>Price</th><th>Scope</th><th></th></tr>
+  ${(plat.tpls || []).map(t => `<tr><td><b>${esc(t.name)}</b><div class="muted">${esc(t.language)} · ${esc((t.body || '').slice(0, 60))}</div></td><td>${esc(t.category)}</td><td>${money(tplPrice(t))}</td><td>${t.org_id ? esc(on(t.org_id)) : 'Sabhi'}${t.active ? '' : ' <span class="badge b-bad">off</span>'}</td><td><button class="icon" onclick="editTplModal('${t.id}')">Edit</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Abhi koi template nahi.</td></tr>'}</table></div>
+  <h3>WhatsApp prices (per message)</h3>
+  <div class="card"><div class="grid2"><div><label>Marketing ₹</label><input id="pw-m" type="number" step="0.01" value="${esc(platform.wa_price_marketing || '0.85')}"></div>
+  <div><label>Utility ₹</label><input id="pw-u" type="number" step="0.01" value="${esc(platform.wa_price_utility || '0.15')}"></div></div>
+  <label>Reply (24h ke andar) ₹</label><input id="pw-s" type="number" step="0.01" value="${esc(platform.wa_price_service || '0')}">
+  <div class="btns"><button class="btn call" onclick="saveWaPrices()">Save prices</button></div></div>`;
+}
+async function decideTopup(id, ok) {
+  const note = ok ? null : prompt('Reject karne ka reason (optional):') || null;
+  const { error } = await db.rpc('wa_topup_decide', { p_id: id, p_approve: ok, p_note: note });
+  if (error) return toast(error.message, true);
+  toast(ok ? 'Approved. Wallet me jama.' : 'Rejected'); viewPlatform();
+}
+async function adjustWallet(orgId) {
+  const a = prompt('Wallet me kitna jodna/ghatana hai? (jaise 100 ya -50)'); if (!a) return;
+  const n = Number(a); if (!n) return toast('Sahi amount likhein', true);
+  const note = prompt('Reason (optional):') || '';
+  const { error } = await db.rpc('wallet_adjust', { p_org: orgId, p_amount: n, p_note: note });
+  if (error) return toast(error.message, true);
+  toast('Wallet update ho gaya'); viewPlatform();
+}
+function editTplModal(id) {
+  const t = id ? plat.tpls.find(x => x.id === id) : { name: '', language: 'en', category: 'marketing', body: '', var_map: ['name'], price: null, org_id: null, active: true };
+  modal(`<h3>${id ? 'Edit' : 'Naya'} template</h3>
+  <label>Template ka naam (Meta jaisa hi: chhote letters, numbers, underscore)</label><input id="tn" value="${esc(t.name)}" placeholder="offer_update">
+  <div class="grid2"><div><label>Language code</label><input id="tl" value="${esc(t.language)}" placeholder="en / hi / en_US"></div>
+  <div><label>Category</label><select id="tc"><option value="marketing" ${t.category === 'marketing' ? 'selected' : ''}>Marketing</option><option value="utility" ${t.category === 'utility' ? 'selected' : ''}>Utility</option></select></div></div>
+  <label>Message text (Meta wale jaisa, {{1}} {{2}} ke saath)</label><textarea id="tb" rows="4">${esc(t.body)}</textarea>
+  <label>{{1}}, {{2}}… me kya aayega? (comma se alag: name, city, phone ya apna custom field key)</label><input id="tv" value="${esc((t.var_map || []).join(', '))}">
+  <div class="grid2"><div><label>Price ₹ (khali = default)</label><input id="tp" type="number" step="0.01" value="${t.price == null ? '' : t.price}"></div>
+  <div><label>Active</label><select id="ta"><option value="1" ${t.active ? 'selected' : ''}>Haan</option><option value="0" ${t.active ? '' : 'selected'}>Nahi</option></select></div></div>
+  <label>Kiske liye</label><select id="ts"><option value="">Sabhi companies</option>${plat.orgs.map(o => `<option value="${o.id}" ${t.org_id === o.id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>
+  <div class="btns"><button class="btn call" onclick="saveTpl('${id || ''}')">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
+}
+async function saveTpl(id) {
+  const name = $('#tn').value.trim(), body = $('#tb').value.trim();
+  const vars = $('#tv').value.split(',').map(s => s.trim()).filter(Boolean);
+  if (!/^[a-z0-9_]+$/.test(name)) return toast('Naam sirf chhote letters, numbers aur _ ho', true);
+  if (!body) return toast('Message text likhein', true);
+  const maxN = Math.max(0, ...[...body.matchAll(/\{\{(\d+)\}\}/g)].map(m => +m[1]));
+  if (maxN !== vars.length) return toast(`Text me ${maxN} variable hain, par aapne ${vars.length} likhe`, true);
+  const row = { name, language: $('#tl').value.trim() || 'en', category: $('#tc').value, body, var_map: vars, price: $('#tp').value === '' ? null : Number($('#tp').value), active: $('#ta').value === '1', org_id: $('#ts').value || null };
+  const { error } = id ? await db.from('wa_templates').update(row).eq('id', id) : await db.from('wa_templates').insert(row);
+  if (error) return toast(error.message, true);
+  closeModal(); toast('Saved');
+  const t = await db.from('wa_templates').select('*').order('created_at', { ascending: false }); waTpls = t.data || [];
+  viewPlatform();
+}
+async function saveWaPrices() {
+  const rows = [['wa_price_marketing', $('#pw-m').value], ['wa_price_utility', $('#pw-u').value], ['wa_price_service', $('#pw-s').value]].map(([key, value]) => ({ key, value: String(value || '0') }));
+  const { error } = await db.from('platform_settings').upsert(rows, { onConflict: 'key' });
+  if (error) return toast(error.message, true);
+  rows.forEach(r => platform[r.key] = r.value); toast('Saved');
+}
+
+/* ================= NICHE PRESETS + AD ATTRIBUTION ================= */
+// Optional tracking IDs (same as landing pages' config.js). Leave blank to disable.
+const FB_PIXEL_ID = '', GA4_ID = '';
+const NICHES = {
+  real_estate: { one: 'Lead', many: 'Leads', hero: 'Real estate: har property enquiry ka follow-up, ek jagah.',
+    fields: [{ key: 'budget', label: 'Budget', type: 'text' }, { key: 'property_type', label: 'Property type', type: 'text' }, { key: 'location', label: 'Location', type: 'text' }, { key: 'source', label: 'Source', type: 'text' }] },
+  clinics: { one: 'Patient', many: 'Patients', hero: 'Clinic: har patient enquiry aur appointment reminder, ek list me.',
+    fields: [{ key: 'concern', label: 'Concern', type: 'text' }, { key: 'preferred_time', label: 'Preferred time', type: 'text' }, { key: 'age', label: 'Age', type: 'number' }, { key: 'source', label: 'Source', type: 'text' }] },
+  coaching: { one: 'Student', many: 'Students', hero: 'Coaching: har admission enquiry ka follow-up, ek jagah.',
+    fields: [{ key: 'course', label: 'Course', type: 'text' }, { key: 'class_level', label: 'Class', type: 'text' }, { key: 'parent_name', label: 'Parent name', type: 'text' }, { key: 'source', label: 'Source', type: 'text' }] }
+};
+function acqGet() { try { return JSON.parse(localStorage.getItem('acq') || '{}'); } catch (e) { return {}; } }
+(function captureAcq() {
+  try {
+    const q = new URLSearchParams(location.search), a = acqGet(), keys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'gclid', 'ref'];
+    const n = q.get('niche'); if (n && NICHES[n]) a.niche = n;
+    keys.forEach(k => { const v = q.get(k); if (v) a[k] = String(v).slice(0, 120); });
+    if (Object.keys(a).length) localStorage.setItem('acq', JSON.stringify(a));
+  } catch (e) {}
+})();
+function nicheHero() {
+  const n = NICHES[acqGet().niche];
+  return n ? n.hero : 'Apni calling team ke leads, calls, WhatsApp aur follow-ups ek jagah manage karein. Kisi bhi business ke liye.';
+}
+async function applyNiche() {
+  try {
+    const a = acqGet(), n = NICHES[a.niche];
+    const attr = { ...a }; delete attr.niche;
+    const settings = { cc: '91', one: n ? n.one : 'Lead', many: n ? n.many : 'Leads', fields: n ? n.fields : [], niche: a.niche || null, acq: attr };
+    await db.rpc('update_org_settings', { p_name: '', p_settings: settings });
+    if (window.fbq && FB_PIXEL_ID) fbq('track', 'CompleteRegistration');
+    if (window.gtag && GA4_ID) gtag('event', 'sign_up', { niche: a.niche || 'generic' });
+    localStorage.removeItem('acq');
+  } catch (e) {}
+}
+(function loadTrackers() {
+  try {
+    if (FB_PIXEL_ID) { !function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments) }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s) }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js'); fbq('init', FB_PIXEL_ID); fbq('track', 'PageView'); }
+    if (GA4_ID) { const g = document.createElement('script'); g.async = true; g.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA4_ID; document.head.appendChild(g); window.dataLayer = window.dataLayer || []; window.gtag = function () { dataLayer.push(arguments); }; gtag('js', new Date()); gtag('config', GA4_ID); }
+  } catch (e) {}
+})();
+
 
 boot();
 </script>
