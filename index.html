@@ -438,6 +438,7 @@ async function start(user) {
     const ps = await db.from('plans').select('*').order('sort'); plans = ps.data || [];
     const st = await db.from('platform_settings').select('*');
     platform = {}; (st.data || []).forEach(r => platform[r.key] = r.value);
+    await probeAppt();
     await loadProfiles();
     await loadLeads();
     if (waReady) { const tp = await db.from('wa_templates').select('*').order('created_at', { ascending: false }); waTpls = tp.data || []; }
@@ -530,6 +531,7 @@ function leadCard(l) {
   <div class="muted">${esc(l.phone)}${l.city ? ' · ' + esc(l.city) : ''}${l.source ? ' · via ' + esc(l.source) : ''}</div>
   ${cf}
   ${l.next_followup ? `<div class="${due ? 'due' : 'muted'}">Follow-up: ${l.next_followup}</div>` : ''}
+  ${apptLine(l)}
   ${l.notes ? `<div class="note">${esc(l.notes)}</div>` : ''}
   ${me.role === 'admin' ? `<select onchange="assignOne('${l.id}',this.value)">${callerOpts(l.assigned_to, true)}</select>` : ''}
   <div class="btns">
@@ -558,6 +560,7 @@ function openLog(id) {
   <label>Outcome</label><select id="lo" onchange="outcomeChg()">${OUT.map((o, i) => `<option value="${i}">${o.label}</option>`).join('')}</select>
   <label>Note</label><textarea id="ln" rows="3"></textarea>
   <label>Next follow-up</label><input type="date" id="ld">
+  ${apptInputs()}
   <div class="btns"><button class="btn call" onclick="saveLog('${id}')">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
   outcomeChg();
 }
@@ -567,9 +570,12 @@ async function saveLog(id) {
   const o = OUT[+$('#lo').value], note = $('#ln').value.trim(), nf = $('#ld').value || null;
   const { error } = await db.from('call_logs').insert({ lead_id: id, user_id: me.id, org_id: me.org_id, type: 'call', outcome: o.label, note: note || null });
   if (error) return toast(error.message, true);
-  const { error: e2 } = await db.from('leads').update({ status: o.status, next_followup: nf }).eq('id', id);
+  const patch = { status: o.status, next_followup: nf };
+  const av = apptReady && $('#la') ? $('#la').value : '';
+  if (av) { patch.appt_at = new Date(av).toISOString(); patch.appt_kind = $('#lk').value; if (!patch.next_followup || patch.next_followup > av.slice(0, 10)) patch.next_followup = av.slice(0, 10); }
+  const { error: e2 } = await db.from('leads').update(patch).eq('id', id);
   if (e2) return toast(e2.message, true);
-  const l = leads.find(x => x.id === id); l.status = o.status; l.next_followup = nf;
+  const l = leads.find(x => x.id === id); Object.assign(l, patch);
   closeModal(); toast('Saved'); render();
 }
 async function openHistory(id) {
@@ -630,12 +636,52 @@ async function saveLead(id) {
   closeModal(); toast('Saved'); render();
 }
 
+
+/* ================= APPOINTMENTS + WALK-IN ================= */
+let apptReady = false;
+const APPT_KINDS = ['Demo', 'Site visit', 'Appointment', 'Test drive', 'Class trial', 'Meeting'];
+const fmtAppt = iso => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+async function probeAppt() { try { const r = await db.from('leads').select('appt_at').limit(1); apptReady = !r.error; } catch (e) { apptReady = false; } }
+function apptLine(l) { return apptReady && l.appt_at ? `<div style="color:var(--acc,#4338CA);font-weight:600">📅 ${esc(l.appt_kind || 'Appointment')}: ${fmtAppt(l.appt_at)}</div>` : ''; }
+function apptInputs() {
+  if (!apptReady) return '';
+  return `<label>Demo / visit / appointment (optional)</label>
+  <div class="grid2"><select id="lk">${APPT_KINDS.map(k => `<option>${k}</option>`).join('')}</select><input type="datetime-local" id="la"></div>`;
+}
+function apptList(title, arr) {
+  if (!arr.length) return '';
+  return `<h3>${title} <span class="count">${arr.length}</span></h3>` + arr.map(leadCard).join('');
+}
+function apptSection() {
+  if (!apptReady) return '';
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const end1 = new Date(start); end1.setDate(end1.getDate() + 1);
+  const end7 = new Date(start); end7.setDate(end7.getDate() + 8);
+  const mine = leads.filter(l => l.appt_at && !CLOSED.includes(l.status) && (me.role === 'admin' || l.assigned_to === me.id));
+  const t = mine.filter(l => { const d = new Date(l.appt_at); return d >= start && d < end1; }).sort((a, b) => a.appt_at.localeCompare(b.appt_at));
+  const u = mine.filter(l => { const d = new Date(l.appt_at); return d >= end1 && d < end7; }).sort((a, b) => a.appt_at.localeCompare(b.appt_at));
+  return apptList('Aaj ke demo / visits', t) + apptList('Agle 7 din ke demo / visits', u);
+}
+function walkinModal() {
+  modal(`<h3>Walk-in jodein</h3><label>Naam</label><input id="wn"><label>Phone</label><input id="wp" inputmode="numeric" placeholder="10 digit number">
+  <label>Note (kya chahiye)</label><textarea id="wo" rows="2"></textarea>
+  <div class="btns"><button class="btn call" onclick="saveWalkin()">Save</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div>`);
+}
+async function saveWalkin() {
+  if (!guard()) return;
+  const { data, error } = await db.rpc('add_walkin', { p_name: $('#wn').value, p_phone: $('#wp').value, p_note: $('#wo').value });
+  if (error) return toast(error.message + ' (appointments.sql run kiya?)', true);
+  const m = { ok: 'Walk-in jud gaya', duplicate: 'Ye number pehle se hai', invalid_phone: 'Sahi 10 digit number daalein', inactive: 'Plan active nahi hai', forbidden: 'Allowed nahi' };
+  if (data !== 'ok') return toast(m[data] || data, true);
+  closeModal(); toast(m.ok); await loadLeads(); render();
+}
+
 /* ================= TODAY ================= */
 function viewToday() {
   const t = today();
   const due = leads.filter(l => !CLOSED.includes(l.status) && (l.status === 'new' || (l.next_followup && l.next_followup <= t)))
     .sort((a, b) => (a.next_followup || '9999').localeCompare(b.next_followup || '9999'));
-  $('#main').innerHTML = `<h2>Today's calls <span class="count">${due.length}</span></h2>` +
+  $('#main').innerHTML = `<div class="row"><h2>Today's calls <span class="count">${due.length}</span></h2><button class="btn call" onclick="walkinModal()">+ Walk-in</button></div>` + apptSection() +
     (due.length ? due.slice(0, 100).map(leadCard).join('') : '<p class="empty">Aaj koi call baaki nahi.</p>') +
     (due.length > 100 ? '<p class="muted">Pehle 100 dikh rahe hain.</p>' : '');
 }
@@ -651,7 +697,7 @@ function filtered() {
 function viewLeads() {
   const admin = me.role === 'admin', L = LB();
   $('#main').innerHTML = `<div class="row"><h2>${esc(L.many)} <span class="count" id="cnt">0</span></h2>
-  ${admin ? `<div><button class="btn call" onclick="editLead('')">+ Add</button> <button class="btn ghost" onclick="exportCsv()">Export</button></div>` : ''}</div>
+  <div>${admin ? `<button class="btn call" onclick="editLead('')">+ Add</button> ` : ''}<button class="btn ghost" onclick="walkinModal()">+ Walk-in</button>${admin ? ` <button class="btn ghost" onclick="exportCsv()">Export</button>` : ''}</div></div>
   <div class="filters">
     <input placeholder="Search name, phone, city" value="${esc(f.q)}" oninput="f.q=this.value;f.limit=50;drawList()">
     <select onchange="f.status=this.value;f.limit=50;drawList()"><option value="">All status</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${f.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
@@ -733,16 +779,30 @@ async function drawDash() {
     if (r.outcome === 'Interested') x.int++;
     if (r.outcome === 'Converted') x.conv++;
     if (r.outcome === 'Not picked') x.np++;
+    if (r.type === 'call') { x.att = (x.att || 0) + 1; if (r.outcome !== 'Not picked') x.con = (x.con || 0) + 1; }
   });
+  const pc = x => x.att ? Math.round(100 * (x.con || 0) / x.att) + '%' : '-';
   const counts = {}; leads.forEach(l => counts[l.status] = (counts[l.status] || 0) + 1);
   const unassigned = leads.filter(l => !l.assigned_to).length;
   const rows = Object.entries(by).sort((a, b) => b[1].call - a[1].call).map(([u, x]) =>
-    `<tr><td>${esc(pname(u))}</td><td>${x.call}</td><td>${x.wa}</td><td>${x.int}</td><td>${x.conv}</td><td>${x.np}</td></tr>`).join('');
+    `<tr><td>${esc(pname(u))}</td><td>${x.call}</td><td>${x.wa}</td><td>${x.int}</td><td>${x.conv}</td><td>${x.np}</td><td><b>${pc(x)}</b></td></tr>`).join('');
   const dd = $('#dd'); if (!dd) return;
   dd.innerHTML = `<div class="chips" style="margin-top:12px"><div class="chip">Total: <b>${leads.length}</b></div><div class="chip">Unassigned: <b>${unassigned}</b></div>
     ${Object.entries(STATUS).map(([k, v]) => `<div class="chip">${v}: <b>${counts[k] || 0}</b></div>`).join('')}</div>
-    <div class="tablewrap"><table><tr><th>Caller</th><th>Calls</th><th>WhatsApp</th><th>Interested</th><th>Converted</th><th>Not picked</th></tr>${rows || '<tr><td colspan="6" class="empty">Is period me koi activity nahi.</td></tr>'}</table></div>`;
+    <div class="tablewrap"><table><tr><th>Caller</th><th>Calls</th><th>WhatsApp</th><th>Interested</th><th>Converted</th><th>Not picked</th><th>Connected %</th></tr>${rows || '<tr><td colspan="7" class="empty">Is period me koi activity nahi.</td></tr>'}</table></div>`;
+  dd.insertAdjacentHTML('beforeend', sourceSummary());
   cloudCallsHtml().then(h => { const d2 = $('#dd'); if (d2 && h) d2.insertAdjacentHTML('beforeend', h); }).catch(() => {});
+}
+
+
+function sourceSummary() {
+  const m = {};
+  leads.forEach(l => { const k = (l.source || 'Excel / manual').trim() || 'Excel / manual'; const x = m[k] = m[k] || { n: 0, int: 0, conv: 0 }; x.n++; if (l.status === 'interested') x.int++; if (l.status === 'converted') x.conv++; });
+  const rows = Object.entries(m).sort((a, b) => b[1].n - a[1].n);
+  if (!rows.length) return '';
+  const max = rows[0][1].n;
+  return `<h3>Lead source summary</h3><div class="tablewrap"><table><tr><th>Source</th><th>Leads</th><th></th><th>Interested</th><th>Converted</th><th>Conv. %</th></tr>${rows.map(([k, x]) =>
+    `<tr><td>${esc(k)}</td><td>${x.n}</td><td style="width:30%"><div style="background:#E3E1FA;border-radius:4px;height:8px"><div style="background:#4338CA;border-radius:4px;height:8px;width:${Math.round(100 * x.n / max)}%"></div></div></td><td>${x.int}</td><td>${x.conv}</td><td><b>${Math.round(100 * x.conv / x.n)}%</b></td></tr>`).join('')}</table></div>`;
 }
 
 /* ================= IMPORT ================= */
